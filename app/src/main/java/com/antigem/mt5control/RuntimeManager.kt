@@ -168,6 +168,83 @@ object RuntimeManager {
         )
     }
 
+    private fun loadBrokerProfiles(appCtx: Context): List<BrokerProfile> {
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                BrokerProfile(
+                    id = obj.optString("id", ""),
+                    name = obj.optString("name", ""),
+                    login = obj.optString("login", ""),
+                    password = obj.optString("password", ""),
+                    server = obj.optString("server", ""),
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveBrokerProfile(
+        context: Context,
+        name: String,
+        login: String,
+        password: String,
+        server: String,
+    ) {
+        val appCtx = context.applicationContext
+        val cleanLogin = login.trim()
+        val cleanServer = server.trim()
+        if (cleanLogin.isBlank() || cleanServer.isBlank()) return
+        val profileName = name.trim().ifBlank { "$cleanLogin @ $cleanServer" }
+        val existing = loadBrokerProfiles(appCtx).toMutableList()
+        val id = "${cleanLogin}_${cleanServer}".lowercase()
+        val profile = BrokerProfile(
+            id = id,
+            name = profileName,
+            login = cleanLogin,
+            password = password,
+            server = cleanServer,
+        )
+        val idx = existing.indexOfFirst { it.id == id }
+        if (idx >= 0) existing[idx] = profile else existing.add(profile)
+        persistBrokerProfiles(appCtx, existing)
+        _state.update { it.copy(brokerProfiles = existing, statusMessage = "Saved profile $profileName") }
+    }
+
+    fun activateBrokerProfile(context: Context, profile: BrokerProfile) {
+        saveBrokerCredentials(context, profile.login, profile.password, profile.server)
+    }
+
+    fun deleteBrokerProfile(context: Context, profileId: String) {
+        val appCtx = context.applicationContext
+        val next = loadBrokerProfiles(appCtx).filterNot { it.id == profileId }
+        persistBrokerProfiles(appCtx, next)
+        _state.update { it.copy(brokerProfiles = next) }
+    }
+
+    private fun persistBrokerProfiles(appCtx: Context, profiles: List<BrokerProfile>) {
+        val arr = JSONArray()
+        for (p in profiles) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("login", p.login)
+                    put("password", p.password)
+                    put("server", p.server)
+                },
+            )
+        }
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PROFILES, arr.toString())
+            .apply()
+    }
+
     private fun ensureBackgroundProtection(appCtx: Context) {
         PreferenceManager.getDefaultSharedPreferences(appCtx)
             .edit()
