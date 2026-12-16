@@ -1,0 +1,156 @@
+package com.antigem.mt5control
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            // Denial is fine: the dashboard keeps working, alerts are simply skipped.
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ControlStore.init(applicationContext)
+        RuntimeManager.refreshStatus(applicationContext)
+
+        val serviceIntent = Intent(this, BridgeService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            ContextCompat.startForegroundService(this, serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+        )
+        setContent {
+            Mt5ControlTheme {
+                Mt5ControlApp()
+            }
+        }
+    }
+}
+
+@Composable
+private fun Mt5ControlApp() {
+    val context = LocalContext.current
+    val ui by ControlStore.ui.collectAsState()
+    val flags by ControlStore.flags.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var activeTab by rememberSaveable { mutableStateOf(NavTab.DESK) }
+    val workspaceName = remember { RuntimeManager.getWorkspaceDir(context).name }
+
+    val showMessage: (String) -> Unit = { msg ->
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Column {
+                DaylightTopBar(
+                    ui = ui,
+                    flags = flags,
+                    onLaunchTerminal = {
+                        if (!RuntimeManager.launchMt5Terminal(context)) {
+                            activeTab = NavTab.SETUP
+                            showMessage("Initialize Wine/Box64 runtime first")
+                        }
+                    },
+                )
+                SignalRail(
+                    ui = ui,
+                    flags = flags,
+                    activeTab = activeTab,
+                    sharedFolderName = workspaceName,
+                )
+            }
+        },
+        bottomBar = {
+            DaylightBottomNav(
+                activeTab = activeTab,
+                onSelect = { activeTab = it },
+            )
+        },
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    actionColor = Color(0xFFFF8B45),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        },
+    ) { innerPadding ->
+        val contentModifier = Modifier.padding(innerPadding)
+        when (activeTab) {
+            NavTab.DESK -> DeskScreen(
+                ui = ui,
+                flags = flags,
+                modifier = contentModifier,
+            )
+            NavTab.SETUP -> SetupScreen(
+                ui = ui,
+                onShowMessage = showMessage,
+                modifier = contentModifier,
+            )
+            NavTab.JOBS -> JobsScreen(
+                sharedFolderName = workspaceName,
+                onGoToSetup = { activeTab = NavTab.SETUP },
+                modifier = contentModifier,
+            )
+        }
+    }
+}

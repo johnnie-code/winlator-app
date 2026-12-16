@@ -95,7 +95,7 @@ public class ContainerManager {
         });
     }
 
-    private Container createContainer(JSONObject data) {
+    public Container createContainer(JSONObject data) {
         try {
             int id = maxContainerId + 1;
             data.put("id", id);
