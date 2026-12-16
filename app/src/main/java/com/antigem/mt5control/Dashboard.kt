@@ -80,6 +80,8 @@ fun DaylightTopBar(
     ui: UiState,
     flags: ControlFlags,
     subtitle: String? = null,
+    runtimeRunning: Boolean = false,
+    onStopTerminal: (() -> Unit)? = null,
     onLaunchTerminal: (() -> Unit)? = null,
 ) {
     val mt = MaterialTheme.mtColors
@@ -113,6 +115,22 @@ fun DaylightTopBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (runtimeRunning && onStopTerminal != null) {
+            OutlinedButton(
+                onClick = onStopTerminal,
+                modifier = Modifier.height(30.dp),
+                shape = CircleShape,
+                border = BorderStroke(1.dp, mt.loss.copy(alpha = 0.6f)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            ) {
+                Text(
+                    text = "Stop MT5",
+                    style = MtType.labelBadge,
+                    color = mt.loss,
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
         }
         if (onLaunchTerminal != null) {
             OutlinedButton(

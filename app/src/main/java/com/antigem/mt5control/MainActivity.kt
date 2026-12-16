@@ -66,11 +66,17 @@ class MainActivity : ComponentActivity() {
                 android.graphics.Color.TRANSPARENT,
             ),
         )
+        AppUpdater.checkForUpdate()
         setContent {
             Mt5ControlTheme {
                 Mt5ControlApp()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RuntimeManager.refreshStatus(applicationContext)
     }
 }
 
@@ -79,6 +85,8 @@ private fun Mt5ControlApp() {
     val context = LocalContext.current
     val ui by ControlStore.ui.collectAsState()
     val flags by ControlStore.flags.collectAsState()
+    val runtime by RuntimeManager.state.collectAsState()
+    val updaterState by AppUpdater.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -100,6 +108,11 @@ private fun Mt5ControlApp() {
                 DaylightTopBar(
                     ui = ui,
                     flags = flags,
+                    runtimeRunning = runtime.runtimeRunning,
+                    onStopTerminal = {
+                        RuntimeManager.shutdownRuntime(context)
+                        showMessage("MT5 runtime stopped")
+                    },
                     onLaunchTerminal = {
                         if (!RuntimeManager.launchMt5Terminal(context)) {
                             activeTab = NavTab.SETUP
@@ -153,4 +166,10 @@ private fun Mt5ControlApp() {
             )
         }
     }
+
+    UpdateDialog(
+        state = updaterState,
+        onUpdateNow = { AppUpdater.downloadAndInstall(context) },
+        onDismiss = { AppUpdater.dismiss() },
+    )
 }

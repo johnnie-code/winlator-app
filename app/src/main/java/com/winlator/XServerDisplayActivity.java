@@ -103,6 +103,7 @@ import java.util.Iterator;
 import java.util.concurrent.Executors;
 
 public class XServerDisplayActivity extends AppCompatActivity implements NavigationView.OnNavigationItemSelectedListener {
+    private static volatile XServerDisplayActivity activeInstance;
     private XServerView xServerView;
     private InputControlsView inputControlsView;
     private TouchpadView touchpadView;
@@ -139,6 +140,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        activeInstance = this;
         AppUtils.setActivityTheme(this);
         super.onCreate(savedInstanceState);
         AppUtils.hideSystemUI(this);
@@ -328,7 +330,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         ForegroundService.onPauseSession(this);
         super.onPause();
         if (environment != null && !isInPictureInPictureMode()) {
-            environment.onPause();
+            boolean bgProtection = PreferenceManager.getDefaultSharedPreferences(this)
+                .getBoolean("enable_background_protection", true);
+            if (!bgProtection) {
+                environment.onPause();
+            }
             xServerView.onPause();
         }
     }
@@ -341,10 +347,24 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
         ForegroundService.stopSession(this);
         super.onDestroy();
+    }
+
+    public static boolean isRunning() {
+        return activeInstance != null && !activeInstance.isFinishing() && !activeInstance.isDestroyed();
+    }
+
+    public static void shutdownFromDesk() {
+        XServerDisplayActivity instance = activeInstance;
+        if (instance != null) {
+            instance.runOnUiThread(instance::exit);
+        }
     }
 
     @Override
@@ -415,6 +435,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 break;
             case R.id.menu_item_touchpad_help:
                 showTouchpadHelpDialog();
+                break;
+            case R.id.menu_item_mt5_desk:
+                drawerLayout.closeDrawers();
+                Intent deskIntent = new Intent(this, com.antigem.mt5control.MainActivity.class);
+                deskIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(deskIntent);
                 break;
             case R.id.menu_item_exit:
                 exit();

@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,11 +22,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,15 +37,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val BRIDGE_URL = "http://127.0.0.1:8765"
+
+private val QUICK_SERVERS = listOf(
+    "Deriv-Demo",
+    "XMGlobal-MT5",
+    "JustMarkets-Demo2",
+)
 
 private data class BrokerInstallerOption(
     val label: String,
@@ -290,6 +306,23 @@ fun SetupScreen(
             }
         }
 
+        // Broker Account (Optional Auto-Login)
+        item {
+            BrokerCredentialsCard(
+                saved = runtime.brokerCredentials,
+                onSave = { login, password, server ->
+                    RuntimeManager.saveBrokerCredentials(context, login, password, server)
+                    onShowMessage(
+                        if (login.isBlank() || server.isBlank()) {
+                            "Auto-login credentials cleared"
+                        } else {
+                            "Saved auto-login for ${login.trim()} @ ${server.trim()}"
+                        },
+                    )
+                },
+            )
+        }
+
         // Step 3: Launch Embedded MT5 Terminal + copy bridge URL
         item {
             SetupStepCard(
@@ -423,7 +456,145 @@ fun SetupScreen(
             }
         }
 
+        item {
+            val updaterState by AppUpdater.state.collectAsState()
+            OutlinedButton(
+                onClick = {
+                    AppUpdater.checkForUpdate(manual = true) { upToDate ->
+                        if (upToDate) {
+                            onShowMessage("MT5 Control is up to date (v${com.winlator.BuildConfig.VERSION_NAME})")
+                        }
+                    }
+                },
+                enabled = !updaterState.checking,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.2.dp, mt.outlineStrong),
+            ) {
+                Text(
+                    text = if (updaterState.checking) "Checking for Updates…" else "Check for App Updates",
+                    style = MtType.buttonMd,
+                    color = mt.ink,
+                )
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BrokerCredentialsCard(
+    saved: BrokerCredentials,
+    onSave: (String, String, String) -> Unit,
+) {
+    val mt = MaterialTheme.mtColors
+    var login by remember(saved.login) { mutableStateOf(saved.login) }
+    var password by remember(saved.password) { mutableStateOf(saved.password) }
+    var server by remember(saved.server) { mutableStateOf(saved.server) }
+    val configured = saved.login.isNotBlank() && saved.server.isNotBlank()
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (configured) mt.successContainerBorder else mt.divider),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Broker Account (Optional Auto-Login)",
+                    style = MtType.titleMd,
+                    color = mt.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (configured) mt.profitContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.height(22.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (configured) "SAVED" else "OPTIONAL",
+                            style = MtType.labelChip,
+                            color = if (configured) mt.profit else mt.ink2,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Writes D:\\mt5ctl\\startup.ini so MT5 logs in automatically with Expert Advisors & WebRequest enabled.",
+                style = MtType.bodySm,
+                color = mt.ink2,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = login,
+                onValueChange = { login = it },
+                label = { Text("Login") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = server,
+                onValueChange = { server = it },
+                label = { Text("Server") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                QUICK_SERVERS.forEach { preset ->
+                    FilterChip(
+                        selected = server.equals(preset, ignoreCase = true),
+                        onClick = { server = preset },
+                        label = { Text(preset, style = MtType.caption) },
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = { onSave(login, password, server) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            ) {
+                Text("Save Credentials", style = MtType.buttonMd)
+            }
+        }
     }
 }
 

@@ -16,7 +16,7 @@
 //|  install steps, inputs and control semantics.                    |
 //+------------------------------------------------------------------+
 #property copyright   "MT5 Lab"
-#property version     "1.0.0"
+#property version     "1.00"
 #property description "MT5Control - reports state to a local HTTP bridge and applies pause / kill switch / close-all commands."
 
 #include <Trade\Trade.mqh>

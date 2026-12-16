@@ -2,6 +2,7 @@ package com.antigem.mt5control
 
 import android.content.Context
 import android.content.Intent
+import androidx.preference.PreferenceManager
 import com.winlator.MainActivity as WinlatorMainActivity
 import com.winlator.SettingsFragment
 import com.winlator.XServerDisplayActivity
@@ -27,8 +28,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
 
+data class BrokerCredentials(
+    val login: String = "",
+    val password: String = "",
+    val server: String = "",
+)
+
 data class RuntimeState(
     val runtimeReady: Boolean = false,
+    val runtimeRunning: Boolean = false,
     val initializing: Boolean = false,
     val initProgress: Float = 0f,
     val containerId: Int? = null,
@@ -36,6 +44,7 @@ data class RuntimeState(
     val downloadingInstaller: Boolean = false,
     val downloadProgress: Float = 0f,
     val selectedBroker: String? = null,
+    val brokerCredentials: BrokerCredentials = BrokerCredentials(),
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
@@ -44,6 +53,10 @@ object RuntimeManager {
     private const val CONTAINER_NAME = "MT5 Desk"
     private const val INSTALLER_FILENAME = "mt5setup.exe"
     private const val START_BAT_FILENAME = "start_mt5.bat"
+    private const val PREFS_NAME = "mt5_runtime_prefs"
+    private const val KEY_LOGIN = "broker_login"
+    private const val KEY_PASSWORD = "broker_password"
+    private const val KEY_SERVER = "broker_server"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(RuntimeState())
@@ -61,20 +74,93 @@ object RuntimeManager {
     fun refreshStatus(context: Context) {
         try {
             val appCtx = context.applicationContext
+            ensureBackgroundProtection(appCtx)
             val rootFS = RootFS.find(appCtx)
             val rfsOk = rootFS.isValid && rootFS.version >= RootFSInstaller.LATEST_VERSION
             val container = if (rfsOk) findDeskContainer(ContainerManager(appCtx)) else null
             val installerOk = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
+            val creds = loadBrokerCredentials(appCtx)
             _state.update {
                 it.copy(
                     runtimeReady = rfsOk && container != null,
+                    runtimeRunning = XServerDisplayActivity.isRunning(),
                     containerId = container?.id,
                     installerDownloaded = installerOk,
+                    brokerCredentials = creds,
                 )
             }
         } catch (e: Exception) {
             _state.update { it.copy(errorMessage = "Runtime check failed: ${e.message}") }
         }
+    }
+
+    fun saveBrokerCredentials(
+        context: Context,
+        login: String,
+        password: String,
+        server: String,
+    ) {
+        val appCtx = context.applicationContext
+        val cleanLogin = login.trim()
+        val cleanServer = server.trim()
+        val creds = BrokerCredentials(
+            login = cleanLogin,
+            password = password,
+            server = cleanServer,
+        )
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LOGIN, cleanLogin)
+            .putString(KEY_PASSWORD, password)
+            .putString(KEY_SERVER, cleanServer)
+            .apply()
+
+        val mt5ctlDir = File(getWorkspaceDir(appCtx), "mt5ctl").apply { mkdirs() }
+        val startupIni = File(mt5ctlDir, "startup.ini")
+        if (cleanLogin.isBlank() || cleanServer.isBlank()) {
+            if (startupIni.exists()) startupIni.delete()
+        } else {
+            startupIni.writeText(
+                listOf(
+                    "[Common]",
+                    "Login=$cleanLogin",
+                    "Password=$password",
+                    "Server=$cleanServer",
+                    "[Experts]",
+                    "Enabled=1",
+                    "AllowDllImport=1",
+                    "WebRequest=1",
+                ).joinToString("\r\n") + "\r\n",
+            )
+        }
+
+        _state.update {
+            it.copy(
+                brokerCredentials = creds,
+                statusMessage = if (cleanLogin.isBlank() || cleanServer.isBlank()) {
+                    "Auto-login credentials cleared"
+                } else {
+                    "Saved auto-login for $cleanLogin @ $cleanServer"
+                },
+            )
+        }
+    }
+
+    private fun loadBrokerCredentials(appCtx: Context): BrokerCredentials {
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return BrokerCredentials(
+            login = prefs.getString(KEY_LOGIN, "") ?: "",
+            password = prefs.getString(KEY_PASSWORD, "") ?: "",
+            server = prefs.getString(KEY_SERVER, "") ?: "",
+        )
+    }
+
+    private fun ensureBackgroundProtection(appCtx: Context) {
+        PreferenceManager.getDefaultSharedPreferences(appCtx)
+            .edit()
+            .putBoolean("enable_background_protection", true)
+            .putBoolean("enable_background_wakelock", true)
+            .apply()
     }
 
     fun initializeRuntime(context: Context) {
@@ -91,6 +177,7 @@ object RuntimeManager {
 
         scope.launch {
             try {
+                ensureBackgroundProtection(appCtx)
                 val rootFS = RootFS.find(appCtx)
                 val rootDir = rootFS.rootDir
                 val needsExtract = !rootFS.isValid || rootFS.version < RootFSInstaller.LATEST_VERSION
@@ -226,6 +313,7 @@ object RuntimeManager {
 
     fun launchMt5Terminal(context: Context): Boolean {
         val appCtx = context.applicationContext
+        ensureBackgroundProtection(appCtx)
         val rootFS = RootFS.find(appCtx)
         if (!rootFS.isValid || rootFS.version < RootFSInstaller.LATEST_VERSION) {
             return false
@@ -242,7 +330,18 @@ object RuntimeManager {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+        _state.update { it.copy(runtimeRunning = true) }
         return true
+    }
+
+    fun shutdownRuntime(context: Context) {
+        XServerDisplayActivity.shutdownFromDesk()
+        _state.update {
+            it.copy(
+                runtimeRunning = false,
+                statusMessage = "MT5 runtime stopped",
+            )
+        }
     }
 
     fun openWinlatorConsole(context: Context) {
@@ -290,6 +389,10 @@ object RuntimeManager {
             }
         }
 
+        writeStartScript(workspaceDir)
+    }
+
+    private fun writeStartScript(workspaceDir: File) {
         val startBat = File(workspaceDir, START_BAT_FILENAME)
         startBat.writeText(
             """
@@ -299,11 +402,33 @@ object RuntimeManager {
                 start /wait "" "D:\$INSTALLER_FILENAME" /auto /path:"C:\MT5"
               )
             )
-            if exist "D:\mt5ctl\watch.bat" (
-              start "MT5Control Watcher" cmd /c "D:\mt5ctl\watch.bat"
+            if not exist "C:\MT5\MQL5\Experts" mkdir "C:\MT5\MQL5\Experts"
+            if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "C:\MT5\MQL5\Experts\" >nul
+            if exist "D:\mt5ctl\MT5Control.ex5" copy /Y "D:\mt5ctl\MT5Control.ex5" "C:\MT5\MQL5\Experts\" >nul
+            if exist "C:\MT5\metaeditor64.exe" (
+              if not exist "C:\MT5\MQL5\Experts\MT5Control.ex5" (
+                start /wait "" "C:\MT5\metaeditor64.exe" /compile:"C:\MT5\MQL5\Experts\MT5Control.mq5"
+              )
             )
-            if exist "C:\MT5\terminal64.exe" (
-              start "" "C:\MT5\terminal64.exe"
+            for /d %%D in ("%APPDATA%\MetaQuotes\Terminal\*") do (
+              if exist "%%~fD\MQL5\Experts" (
+                if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "%%~fD\MQL5\Experts\" >nul
+                if exist "C:\MT5\MQL5\Experts\MT5Control.ex5" (
+                  copy /Y "C:\MT5\MQL5\Experts\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
+                ) else if exist "D:\mt5ctl\MT5Control.ex5" (
+                  copy /Y "D:\mt5ctl\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
+                )
+              )
+            )
+            if exist "D:\mt5ctl\startup.ini" (
+              start "" "C:\MT5\terminal64.exe" /config:"D:\mt5ctl\startup.ini"
+            ) else (
+              if exist "C:\MT5\terminal64.exe" (
+                start "" "C:\MT5\terminal64.exe"
+              )
+            )
+            if exist "D:\mt5ctl\watch.bat" (
+              start "" "D:\mt5ctl\watch.bat"
             )
             """.trimIndent() + "\r\n",
         )

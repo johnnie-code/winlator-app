@@ -10,8 +10,8 @@ android {
         applicationId 'com.winlator'
         minSdkVersion 26
         targetSdkVersion 28
-        versionCode 34
-        versionName "11.3"
+        versionCode project.hasProperty('appVersionCode') ? project.property('appVersionCode').toInteger() : 34
+        versionName project.hasProperty('appVersionName') ? project.property('appVersionName').toString() : "11.3"
     }
 
     compileOptions {
@@ -24,7 +24,8 @@ android {
     }
 
     buildFeatures {
-        compose true
+        buildConfig = true
+        compose = true
     }
 
     buildTypes {
