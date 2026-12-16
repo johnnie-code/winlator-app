@@ -397,38 +397,48 @@ object RuntimeManager {
         startBat.writeText(
             """
             @echo off
-            if not exist "C:\MT5\terminal64.exe" (
+            setlocal enabledelayedexpansion
+            set "MT5_DIR="
+            if exist "C:\MT5\terminal64.exe" set "MT5_DIR=C:\MT5"
+            if not defined MT5_DIR if exist "%ProgramFiles%\MetaTrader 5\terminal64.exe" set "MT5_DIR=%ProgramFiles%\MetaTrader 5"
+            if not defined MT5_DIR (
               if exist "D:\$INSTALLER_FILENAME" (
+                echo Installing MetaTrader 5...
                 start /wait "" "D:\$INSTALLER_FILENAME" /auto /path:"C:\MT5"
               )
             )
-            if not exist "C:\MT5\MQL5\Experts" mkdir "C:\MT5\MQL5\Experts"
-            if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "C:\MT5\MQL5\Experts\" >nul
-            if exist "D:\mt5ctl\MT5Control.ex5" copy /Y "D:\mt5ctl\MT5Control.ex5" "C:\MT5\MQL5\Experts\" >nul
-            if exist "C:\MT5\metaeditor64.exe" (
-              if not exist "C:\MT5\MQL5\Experts\MT5Control.ex5" (
-                start /wait "" "C:\MT5\metaeditor64.exe" /compile:"C:\MT5\MQL5\Experts\MT5Control.mq5"
-              )
-            )
-            for /d %%D in ("%APPDATA%\MetaQuotes\Terminal\*") do (
-              if exist "%%~fD\MQL5\Experts" (
-                if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "%%~fD\MQL5\Experts\" >nul
-                if exist "C:\MT5\MQL5\Experts\MT5Control.ex5" (
-                  copy /Y "C:\MT5\MQL5\Experts\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
-                ) else if exist "D:\mt5ctl\MT5Control.ex5" (
-                  copy /Y "D:\mt5ctl\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
+            if exist "C:\MT5\terminal64.exe" set "MT5_DIR=C:\MT5"
+            if not defined MT5_DIR if exist "%ProgramFiles%\MetaTrader 5\terminal64.exe" set "MT5_DIR=%ProgramFiles%\MetaTrader 5"
+            if defined MT5_DIR (
+              if not exist "!MT5_DIR!\MQL5\Experts" mkdir "!MT5_DIR!\MQL5\Experts"
+              if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "!MT5_DIR!\MQL5\Experts\" >nul
+              if exist "D:\mt5ctl\MT5Control.ex5" copy /Y "D:\mt5ctl\MT5Control.ex5" "!MT5_DIR!\MQL5\Experts\" >nul
+              if exist "!MT5_DIR!\metaeditor64.exe" (
+                if not exist "!MT5_DIR!\MQL5\Experts\MT5Control.ex5" (
+                  start /wait "" "!MT5_DIR!\metaeditor64.exe" /compile:"!MT5_DIR!\MQL5\Experts\MT5Control.mq5"
                 )
               )
-            )
-            if exist "D:\mt5ctl\startup.ini" (
-              start "" "C:\MT5\terminal64.exe" /config:"D:\mt5ctl\startup.ini"
-            ) else (
-              if exist "C:\MT5\terminal64.exe" (
-                start "" "C:\MT5\terminal64.exe"
+              for /d %%D in ("%APPDATA%\MetaQuotes\Terminal\*") do (
+                if exist "%%~fD\MQL5\Experts" (
+                  if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "%%~fD\MQL5\Experts\" >nul
+                  if exist "!MT5_DIR!\MQL5\Experts\MT5Control.ex5" (
+                    copy /Y "!MT5_DIR!\MQL5\Experts\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
+                  ) else if exist "D:\mt5ctl\MT5Control.ex5" (
+                    copy /Y "D:\mt5ctl\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
+                  )
+                )
               )
-            )
-            if exist "D:\mt5ctl\watch.bat" (
-              start "" "D:\mt5ctl\watch.bat"
+              if exist "D:\mt5ctl\watch.bat" (
+                start "" /min "D:\mt5ctl\watch.bat"
+              )
+              if exist "D:\mt5ctl\startup.ini" (
+                start /wait "" "!MT5_DIR!\terminal64.exe" /config:"D:\mt5ctl\startup.ini"
+              ) else (
+                start /wait "" "!MT5_DIR!\terminal64.exe"
+              )
+            ) else (
+              echo MetaTrader 5 is not installed yet. Download the installer in Setup first, or run it manually from D:\.
+              start /wait "" "C:\windows\wfm.exe"
             )
             """.trimIndent() + "\r\n",
         )
