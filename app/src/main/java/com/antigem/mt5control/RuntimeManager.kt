@@ -59,17 +59,21 @@ object RuntimeManager {
         File(getWorkspaceDir(context), START_BAT_FILENAME)
 
     fun refreshStatus(context: Context) {
-        val appCtx = context.applicationContext
-        val rootFS = RootFS.find(appCtx)
-        val rfsOk = rootFS.isValid && rootFS.version >= RootFSInstaller.LATEST_VERSION
-        val container = if (rfsOk) findDeskContainer(ContainerManager(appCtx)) else null
-        val installerOk = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
-        _state.update {
-            it.copy(
-                runtimeReady = rfsOk && container != null,
-                containerId = container?.id,
-                installerDownloaded = installerOk,
-            )
+        try {
+            val appCtx = context.applicationContext
+            val rootFS = RootFS.find(appCtx)
+            val rfsOk = rootFS.isValid && rootFS.version >= RootFSInstaller.LATEST_VERSION
+            val container = if (rfsOk) findDeskContainer(ContainerManager(appCtx)) else null
+            val installerOk = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
+            _state.update {
+                it.copy(
+                    runtimeReady = rfsOk && container != null,
+                    containerId = container?.id,
+                    installerDownloaded = installerOk,
+                )
+            }
+        } catch (e: Exception) {
+            _state.update { it.copy(errorMessage = "Runtime check failed: ${e.message}") }
         }
     }
 
