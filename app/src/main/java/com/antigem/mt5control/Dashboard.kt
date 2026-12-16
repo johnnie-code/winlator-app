@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -90,17 +91,17 @@ fun DaylightTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color(0xB308080D))
             .statusBarsPadding()
-            .height(60.dp)
-            .padding(horizontal = 20.dp),
+            .height(62.dp)
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MtLogoIcon(size = 34.dp)
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "MT5 Control",
+                text = "CrimsonDesk",
                 style = MtType.headlineMd,
                 color = mt.ink,
                 maxLines = 1,
@@ -121,29 +122,35 @@ fun DaylightTopBar(
                 onClick = onStopTerminal,
                 modifier = Modifier.height(30.dp),
                 shape = CircleShape,
-                border = BorderStroke(1.dp, mt.loss.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, mt.loss.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = mt.lossContainer,
+                ),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
             ) {
                 Text(
                     text = "Stop MT5",
                     style = MtType.labelBadge,
-                    color = mt.loss,
+                    color = mt.onLossContainer,
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
         }
         if (onLaunchTerminal != null) {
-            OutlinedButton(
+            Button(
                 onClick = onLaunchTerminal,
                 modifier = Modifier.height(30.dp),
                 shape = CircleShape,
-                border = BorderStroke(1.dp, mt.outlineStrong),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CrimsonPalette.Crimson,
+                    contentColor = Color.White,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             ) {
                 Text(
                     text = "Terminal",
                     style = MtType.labelBadge,
-                    color = mt.ink,
+                    color = Color.White,
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
@@ -265,9 +272,9 @@ fun SignalRail(
 
     when {
         activeTab == NavTab.SETUP -> {
-            bg = MaterialTheme.colorScheme.secondary
-            fg = MaterialTheme.colorScheme.onSecondary
-            sepColor = mt.secondaryRailSeparator
+            bg = Color(0xAA16121A)
+            fg = CrimsonPalette.Ember
+            sepColor = CrimsonPalette.Crimson
             items = listOf(
                 "SETUP GUIDE",
                 if (ui.online) "EA ONLINE" else "AWAITING EA",
@@ -275,12 +282,12 @@ fun SignalRail(
             chipText = if (ui.online) "READY" else "STEP"
         }
         activeTab == NavTab.JOBS -> {
-            bg = MaterialTheme.colorScheme.secondary
-            fg = MaterialTheme.colorScheme.onSecondary
-            sepColor = mt.secondaryRailSeparator
-            val folderSeg = if (sharedFolderName.isNullOrBlank()) "NO FOLDER" else "FOLDER ${sharedFolderName.uppercase(Locale.US)}"
-            items = listOf("BUILD DESK", folderSeg, "COMPILE & TEST")
-            chipText = "v2"
+            bg = Color(0xAA16121A)
+            fg = Color(0xFFFDBA74)
+            sepColor = CrimsonPalette.Ember
+            val folderSeg = if (sharedFolderName.isNullOrBlank()) "NO FOLDER" else "D:/MT5CTL/JOBS"
+            items = listOf("JOBS DESK", folderSeg, "COMPILE & TEST")
+            chipText = "LIVE"
         }
         isHalted -> {
             bg = mt.haltSurface
@@ -291,9 +298,9 @@ fun SignalRail(
             chipText = if (ui.lastStateAt > 0L) fmtTime(ui.lastStateAt) else "--:--:--"
         }
         ui.online && snap != null -> {
-            bg = MaterialTheme.colorScheme.secondary
-            fg = MaterialTheme.colorScheme.onSecondary
-            sepColor = mt.secondaryRailSeparator
+            bg = Color(0xAA16121A)
+            fg = CrimsonPalette.TextPrimary
+            sepColor = CrimsonPalette.Ember
             val eqStr = fmtCompactNum(snap.account.equity)
             val flt = snap.account.equity - snap.account.balance
             val fltStr = (if (flt >= 0.0) "+" else "") + fmtCompactNum(flt)
@@ -304,7 +311,7 @@ fun SignalRail(
             chipText = if (ui.lastStateAt > 0L) fmtTime(ui.lastStateAt) else fmtTime(System.currentTimeMillis())
         }
         else -> {
-            bg = mt.offlineContainer
+            bg = Color(0x99121218)
             fg = mt.ink2
             sepColor = mt.outlineStrong
             val lastStr = if (ui.lastStateAt > 0L) "LAST STATE ${fmtTime(ui.lastStateAt)}" else "NO STATE YET"
@@ -371,62 +378,70 @@ fun DaylightBottomNav(
     onSelect: (NavTab) -> Unit,
 ) {
     val mt = MaterialTheme.mtColors
-    Column(
+    val tabs = listOf(NavTab.DESK, NavTab.JOBS, NavTab.SETUP)
+    val pillBrush = Brush.horizontalGradient(
+        colors = listOf(CrimsonPalette.Crimson, CrimsonPalette.Ember),
+    )
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 20.dp),
-            thickness = 1.dp,
-            color = mt.divider,
-        )
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(72.dp)
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+                .warmShadow(level = 2, cornerRadius = 32.dp),
+            shape = RoundedCornerShape(32.dp),
+            color = Color(0xE614141C),
+            border = BorderStroke(1.dp, Color(0x33FFFFFF)),
         ) {
-            NavTab.entries.forEach { tab ->
-                val selected = tab == activeTab
-                val fg = if (selected) MaterialTheme.colorScheme.primary else mt.ink3
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(64.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelect(tab) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { tab ->
+                    val selected = tab == activeTab
+                    val fg = if (selected) Color.White else mt.ink2
                     Box(
                         modifier = Modifier
-                            .width(60.dp)
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            ),
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .then(
+                                if (selected) {
+                                    Modifier.background(brush = pillBrush)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable { onSelect(tab) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        when (tab) {
-                            NavTab.DESK -> DeskGridIcon(color = fg, size = 20.dp)
-                            NavTab.SETUP -> SetupChecklistIcon(color = fg, size = 20.dp)
-                            NavTab.JOBS -> JobsDocIcon(color = fg, size = 20.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            when (tab) {
+                                NavTab.DESK -> DeskGridIcon(color = fg, size = 18.dp)
+                                NavTab.JOBS -> JobsDocIcon(color = fg, size = 18.dp)
+                                NavTab.SETUP -> SetupChecklistIcon(color = fg, size = 18.dp)
+                            }
+                            Text(
+                                text = tab.label,
+                                style = MtType.bodyMd.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = fg,
+                                maxLines = 1,
+                            )
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = tab.label,
-                        style = MtType.bodySm.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        color = fg,
-                        maxLines = 1,
-                    )
                 }
             }
         }
@@ -491,7 +506,7 @@ fun DeskScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -662,14 +677,26 @@ private fun AccountHeroCard(account: Account?) {
     val freeMargin = account?.freeMargin ?: 0.0
     val leverage = account?.leverage ?: 0L
 
+    val heroGradient = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFFE11D48),
+            Color(0xFF9F1239),
+            Color(0xFF260912),
+        ),
+    )
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .warmShadow(level = 2, cornerRadius = 20.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primary,
+            .warmShadow(level = 2, cornerRadius = 22.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, Color(0x55FB7185)),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(heroGradient),
+        ) {
             SunPostmark(
                 ringColor = Color.White.copy(alpha = 0.14f),
                 modifier = Modifier.matchParentSize(),
@@ -779,9 +806,9 @@ private fun OfflineWarnBanner(lastStateAt: Long, now: Long) {
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFFFFFBF0),
-        border = BorderStroke(1.5.dp, mt.warningContainerBorder),
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xCC181210),
+        border = BorderStroke(1.dp, mt.warningContainerBorder),
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -832,8 +859,8 @@ private fun LastKnownAccountCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = mt.offlineContainer,
-        border = BorderStroke(1.2.dp, mt.outlineStrong),
+        color = CrimsonPalette.GlassSurface,
+        border = BorderStroke(1.dp, mt.glassBorder),
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -983,9 +1010,9 @@ private fun CompactAccountSummaryCard(account: Account?) {
     val floating = equity - balance
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, mt.divider),
+        shape = RoundedCornerShape(18.dp),
+        color = CrimsonPalette.GlassSurface,
+        border = BorderStroke(1.dp, mt.glassBorder),
     ) {
         Row(
             modifier = Modifier
@@ -1064,9 +1091,9 @@ private fun EaStatusCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 92.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, mt.divider),
+        shape = RoundedCornerShape(20.dp),
+        color = CrimsonPalette.GlassSurface,
+        border = BorderStroke(1.dp, if (ui.online && !isHalted) Color(0x4010B981) else mt.glassBorder),
     ) {
         Row(
             modifier = Modifier
@@ -1175,9 +1202,9 @@ private fun EmptyPositionsCard(online: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 104.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, mt.outlineStrong),
+        shape = RoundedCornerShape(20.dp),
+        color = CrimsonPalette.GlassSurface,
+        border = BorderStroke(1.dp, mt.glassBorder),
     ) {
         Row(
             modifier = Modifier.padding(18.dp),
@@ -1256,9 +1283,9 @@ private fun PositionRowCard(pos: Position, currency: String) {
             .semantics(mergeDescendants = true) {
                 contentDescription = accessibleSummary
             },
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, mt.divider),
+        shape = RoundedCornerShape(20.dp),
+        color = CrimsonPalette.GlassSurface,
+        border = BorderStroke(1.dp, mt.glassBorder),
     ) {
         Row(
             modifier = Modifier
@@ -1344,9 +1371,9 @@ private fun LastSignalCard(signal: LastSignal?) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 92.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, mt.divider),
+        shape = RoundedCornerShape(20.dp),
+        color = CrimsonPalette.GlassSurface,
+        border = BorderStroke(1.dp, mt.glassBorder),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             if (signal == null) {
@@ -1454,9 +1481,9 @@ private fun ControlsBlock(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = if (isHalted) 72.dp else 86.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, mt.divider),
+            shape = RoundedCornerShape(20.dp),
+            color = CrimsonPalette.GlassSurface,
+            border = BorderStroke(1.dp, mt.glassBorder),
         ) {
             Row(
                 modifier = Modifier
@@ -1550,14 +1577,14 @@ private fun ControlsBlock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = RoundedCornerShape(15.dp),
-                border = BorderStroke(1.8.dp, mt.haltSurface),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.5.dp, mt.haltAccent),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = mt.haltSurface,
+                    containerColor = mt.haltSurface,
+                    contentColor = mt.onHaltSurface,
                 ),
             ) {
-                PowerIcon(color = mt.haltSurface, size = 18.dp)
+                PowerIcon(color = mt.haltAccent, size = 18.dp)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Release kill switch",
@@ -1613,9 +1640,9 @@ private fun EventLogCard(events: List<EventItem>) {
     val mt = MaterialTheme.mtColors
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, mt.divider),
+        shape = RoundedCornerShape(20.dp),
+        color = CrimsonPalette.GlassSurface,
+        border = BorderStroke(1.dp, mt.glassBorder),
     ) {
         if (events.isEmpty()) {
             Box(

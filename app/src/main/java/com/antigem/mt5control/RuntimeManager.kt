@@ -334,6 +334,8 @@ object RuntimeManager {
         return true
     }
 
+    fun launchVisualBacktest(context: Context): Boolean = launchMt5Terminal(context)
+
     fun shutdownRuntime(context: Context) {
         XServerDisplayActivity.shutdownFromDesk()
         _state.update {
@@ -418,8 +420,10 @@ object RuntimeManager {
                   start /wait "" "!MT5_DIR!\metaeditor64.exe" /compile:"!MT5_DIR!\MQL5\Experts\MT5Control.mq5"
                 )
               )
+              set "MT5_DATA_DIR="
               for /d %%D in ("%APPDATA%\MetaQuotes\Terminal\*") do (
                 if exist "%%~fD\MQL5\Experts" (
+                  if not defined MT5_DATA_DIR set "MT5_DATA_DIR=%%~fD"
                   if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "%%~fD\MQL5\Experts\" >nul
                   if exist "!MT5_DIR!\MQL5\Experts\MT5Control.ex5" (
                     copy /Y "!MT5_DIR!\MQL5\Experts\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
@@ -427,6 +431,14 @@ object RuntimeManager {
                     copy /Y "D:\mt5ctl\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
                   )
                 )
+              )
+              if not defined MT5_DATA_DIR set "MT5_DATA_DIR=!MT5_DIR!"
+              > "D:\mt5ctl\config.bat" (
+                echo(@echo off
+                echo(set "MT5_DATA=!MT5_DATA_DIR!"
+                echo(set "TERMINAL=!MT5_DIR!\terminal64.exe"
+                echo(set "METAEDITOR=!MT5_DIR!\metaeditor64.exe"
+                echo(set "RESTART_TERMINAL=1"
               )
               if exist "D:\mt5ctl\watch.bat" (
                 start "" /min "D:\mt5ctl\watch.bat"

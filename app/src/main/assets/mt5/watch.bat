@@ -96,6 +96,7 @@ set "REQ_LEVERAGE="
 set "REQ_OPTIMIZATION="
 set "REQ_FORWARD="
 set "REQ_EXECUTION="
+set "REQ_VISUAL="
 set "JOB_CLOG="
 set "COMPILE_OK=0"
 set "COMPILE_MSG="
@@ -106,6 +107,7 @@ call :parse_request "!JOBDIR!\request.done"
 if not defined REQ_TYPE goto :err_bad_type
 if /i "!REQ_TYPE!"=="compile" goto :req_type_ok
 if /i "!REQ_TYPE!"=="backtest" goto :req_type_ok
+if /i "!REQ_TYPE!"=="attach" goto :req_type_ok
 goto :err_bad_type
 
 :err_bad_type
@@ -121,11 +123,13 @@ if not errorlevel 1 set "EXPERT_OK=1"
 if not "!EXPERT_OK!"=="1" goto :err_bad_expert
 
 if /i "!REQ_TYPE!"=="compile" goto :handle_compile
+if /i "!REQ_TYPE!"=="attach" goto :handle_attach
 
 if not defined REQ_MODEL set "REQ_MODEL=0"
 if not defined REQ_OPTIMIZATION set "REQ_OPTIMIZATION=0"
 if not defined REQ_FORWARD set "REQ_FORWARD=0"
 if not defined REQ_EXECUTION set "REQ_EXECUTION=0"
+if not defined REQ_VISUAL set "REQ_VISUAL=0"
 
 if not defined REQ_SYMBOL goto :err_missing_symbol
 if not defined REQ_PERIOD goto :err_missing_period
@@ -204,6 +208,8 @@ taskkill /IM terminal64.exe /F >nul 2>&1
 ping -n 2 127.0.0.1 >nul
 
 set "REPORT_FULL=%JOBDIR_FULL%report.html"
+set "REQ_SHUTDOWN=1"
+if "!REQ_VISUAL!"=="1" set "REQ_SHUTDOWN=0"
 del /f /q "%JOBDIR%\report.html" >nul 2>&1
 > "%JOBDIR%\tester.ini" (
     echo([Tester]
@@ -219,8 +225,9 @@ del /f /q "%JOBDIR%\report.html" >nul 2>&1
     echo(Optimization=!REQ_OPTIMIZATION!
     echo(ForwardMode=!REQ_FORWARD!
     echo(ExecutionMode=!REQ_EXECUTION!
+    echo(Visual=!REQ_VISUAL!
     echo(ReplaceReport=1
-    echo(ShutdownTerminal=1
+    echo(ShutdownTerminal=!REQ_SHUTDOWN!
     echo(Report=!REPORT_FULL!
 )
 if not exist "%JOBDIR%\tester.ini" goto :err_ini
@@ -268,6 +275,33 @@ if /i "!RESTART_TERMINAL!"=="1" (
 exit /b 0
 
 rem ------------------------------------------------------------
+:handle_attach
+if not defined REQ_SYMBOL goto :err_missing_symbol
+if not defined REQ_PERIOD goto :err_missing_period
+echo [mt5ctl] attaching !REQ_EXPERT! on !REQ_SYMBOL! !REQ_PERIOD!
+call :write_status running attach "attaching !REQ_EXPERT! to !REQ_SYMBOL! !REQ_PERIOD!" "" "" ""
+taskkill /IM terminal64.exe /F >nul 2>&1
+ping -n 2 127.0.0.1 >nul
+> "%JOBDIR%\attach.ini" (
+    echo([StartUp]
+    echo(Expert=!REQ_EXPERT!
+    echo(Symbol=!REQ_SYMBOL!
+    echo(Period=!REQ_PERIOD!
+    echo([Experts]
+    echo(Enabled=1
+    echo(AllowDllImport=1
+    echo(WebRequest=1
+)
+if not exist "%JOBDIR%\attach.ini" (
+    echo [mt5ctl] ERROR could not write attach.ini for !JOB!
+    call :write_status error attach "cannot write attach.ini" "" "" ""
+    exit /b 0
+)
+start "" "%TERMINAL%" /config:"%JOBDIR_FULL%attach.ini"
+call :write_status done finishing "attached !REQ_EXPERT! on !REQ_SYMBOL! !REQ_PERIOD!" "0" "" ""
+exit /b 0
+
+rem ------------------------------------------------------------
 :parse_request
 rem %1 = request file path
 for /f "usebackq tokens=1,* delims==" %%A in ("%~1") do (
@@ -290,6 +324,7 @@ for /f "usebackq tokens=1,* delims==" %%A in ("%~1") do (
     if /i "!RK!"=="optimization" set "REQ_OPTIMIZATION=!RV!"
     if /i "!RK!"=="forward" set "REQ_FORWARD=!RV!"
     if /i "!RK!"=="execution" set "REQ_EXECUTION=!RV!"
+    if /i "!RK!"=="visual" set "REQ_VISUAL=!RV!"
 )
 exit /b 0
 

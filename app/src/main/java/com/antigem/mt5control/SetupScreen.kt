@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -99,7 +100,7 @@ fun SetupScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(Color.Transparent),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -497,13 +498,11 @@ private fun BrokerCredentialsCard(
     var server by remember(saved.server) { mutableStateOf(saved.server) }
     val configured = saved.login.isNotBlank() && saved.server.isNotBlank()
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (configured) mt.successContainerBorder else mt.divider),
+    GlassCard(
+        cornerRadius = 20.dp,
+        accentGlow = configured,
+        contentPadding = PaddingValues(16.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -594,7 +593,6 @@ private fun BrokerCredentialsCard(
             ) {
                 Text("Save Credentials", style = MtType.buttonMd)
             }
-        }
     }
 }
 
@@ -607,13 +605,11 @@ private fun SetupStepCard(
     content: @Composable () -> Unit,
 ) {
     val mt = MaterialTheme.mtColors
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (done) mt.successContainerBorder else mt.divider),
+    GlassCard(
+        cornerRadius = 20.dp,
+        accentGlow = done,
+        contentPadding = PaddingValues(16.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -663,7 +659,6 @@ private fun SetupStepCard(
             }
             Spacer(modifier = Modifier.height(10.dp))
             content()
-        }
     }
 }
 

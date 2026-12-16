@@ -1,13 +1,19 @@
 package com.antigem.mt5control
 
 import com.winlator.R
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -19,6 +25,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -47,6 +54,25 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
+object CrimsonPalette {
+    val Obsidian = Color(0xFF060609)
+    val GlassSurface = Color(0xCC121218)
+    val GlassSurfaceSolid = Color(0xFF121218)
+    val GlassElevated = Color(0xE616161F)
+    val GlassBorder = Color(0x28FFFFFF)
+    val GlassBorderStrong = Color(0x40EF4444)
+    val Crimson = Color(0xFFE11D48)
+    val CrimsonDeep = Color(0xFFDC2626)
+    val Ember = Color(0xFFF97316)
+    val Emerald = Color(0xFF10B981)
+    val EmeraldContainer = Color(0x1A10B981)
+    val LossRed = Color(0xFFEF4444)
+    val LossContainer = Color(0x26EF4444)
+    val TextPrimary = Color(0xFFF9FAFB)
+    val TextSecondary = Color(0xFF9CA3AF)
+    val TextMuted = Color(0xFF6B7280)
+}
+
 @Immutable
 data class MtColors(
     val ink: Color,
@@ -55,6 +81,9 @@ data class MtColors(
     val divider: Color,
     val outlineStrong: Color,
     val dialogSurface: Color,
+    val glassSurface: Color,
+    val glassBorder: Color,
+    val glassBorderActive: Color,
     val primaryPressed: Color,
     val primaryGraphic: Color,
     val onPrimaryMuted: Color,
@@ -116,214 +145,112 @@ data class MtColors(
     val dialogShadow: Color,
 )
 
-val LightMtColors = MtColors(
-    ink = Color(0xFF1A1310),
-    ink2 = Color(0xFF4A3B33),
-    ink3 = Color(0xFF6E5C52),
-    divider = Color(0xFFE8D9CD),
-    outlineStrong = Color(0xFFC7B3A4),
-    dialogSurface = Color(0xFFFFFDFB),
-    primaryPressed = Color(0xFFA31F15),
-    primaryGraphic = Color(0xFFE2402F),
-    onPrimaryMuted = Color(0xFFFFE4DF),
-    primaryPill = Color(0xFFD4382B),
-    primaryFooter = Color(0xFFAD251A),
-    secondaryDeep = Color(0xFFB04A0E),
-    secondaryText = Color(0xFF8A3608),
-    secondaryRailSeparator = Color(0xFFB84A0A),
-    secondaryContainerBorder = Color(0xFFF5C49B),
-    warning = Color(0xFF8A5400),
-    onWarning = Color(0xFFFFFFFF),
-    warningContainer = Color(0xFFFFEFC9),
-    onWarningContainer = Color(0xFF3D2800),
-    warningContainerBorder = Color(0xFFF0D9A6),
-    profit = Color(0xFF0C7A43),
-    onProfit = Color(0xFFFFFFFF),
-    profitContainer = Color(0xFFDDF4E4),
-    onProfitContainer = Color(0xFF063A1F),
-    loss = Color(0xFFC22B1F),
+val CrimsonMtColors = MtColors(
+    ink = CrimsonPalette.TextPrimary,
+    ink2 = CrimsonPalette.TextSecondary,
+    ink3 = CrimsonPalette.TextMuted,
+    divider = Color(0x22FFFFFF),
+    outlineStrong = Color(0x38FFFFFF),
+    dialogSurface = Color(0xFF14141C),
+    glassSurface = CrimsonPalette.GlassSurface,
+    glassBorder = CrimsonPalette.GlassBorder,
+    glassBorderActive = CrimsonPalette.GlassBorderStrong,
+    primaryPressed = Color(0xFFBE123C),
+    primaryGraphic = CrimsonPalette.Crimson,
+    onPrimaryMuted = Color(0xFFFFD6DF),
+    primaryPill = Color(0xFF9F1239),
+    primaryFooter = Color(0xFF4C0519),
+    secondaryDeep = CrimsonPalette.Ember,
+    secondaryText = Color(0xFFFB923C),
+    secondaryRailSeparator = Color(0xFFF97316),
+    secondaryContainerBorder = Color(0x55F97316),
+    warning = Color(0xFFF59E0B),
+    onWarning = Color(0xFF1F1200),
+    warningContainer = Color(0x26F59E0B),
+    onWarningContainer = Color(0xFFFDE68A),
+    warningContainerBorder = Color(0x4DF59E0B),
+    profit = CrimsonPalette.Emerald,
+    onProfit = Color(0xFF032318),
+    profitContainer = CrimsonPalette.EmeraldContainer,
+    onProfitContainer = Color(0xFF6EE7B7),
+    loss = CrimsonPalette.LossRed,
     onLoss = Color(0xFFFFFFFF),
-    lossContainer = Color(0xFFFFE1DA),
-    onLossContainer = Color(0xFF5E0F08),
-    successContainerBorder = Color(0xFFBFE5CD),
-    errorContainerBorder = Color(0xFFF2B6AA),
-    online = Color(0xFF0C7A43),
-    onlineContainer = Color(0xFFDDF4E4),
-    onOnlineContainer = Color(0xFF0C7A43),
-    offline = Color(0xFF6E5C52),
-    offlineContainer = Color(0xFFEADCCF),
-    onOfflineContainer = Color(0xFF4A3B33),
-    staleBadge = Color(0xFFFFF3E6),
-    onStaleBadge = Color(0xFF4A3B33),
-    paused = Color(0xFFF26A1B),
-    pausedText = Color(0xFF8A3608),
-    haltSurface = Color(0xFF3B120C),
-    onHaltSurface = Color(0xFFFFE2DB),
-    haltAccent = Color(0xFFFF7A66),
-    haltMuted = Color(0xFFFFB8AA),
-    haltTile = Color(0xFF5E2017),
-    onHaltTile = Color(0xFFFFE2DB),
-    haltOutline = Color(0xFF5C221A),
-    haltDecorRing = Color(0xFF4E1A13),
-    logBackground = Color(0xFF1A1310),
-    logText = Color(0xFFF3E7DC),
-    logMuted = Color(0xFFB7A79B),
-    logGutter = Color(0xFF9C877A),
-    logAccent = Color(0xFFFFB37A),
-    logMeta = Color(0xFF9DB2A6),
-    logDivider = Color(0xFF3A2E28),
-    logOk = Color(0xFF8CE8B0),
-    logOkBackground = Color(0xFF16382A),
-    logError = Color(0xFFFF9A8A),
-    logErrorBackground = Color(0xFF4A1B15),
-    logWarning = Color(0xFFFFD08A),
-    disabledContainer = Color(0xFFF4E9DF),
-    onDisabled = Color(0xFF6E5C52),
-    disabledOutline = Color(0xFFE8D9CD),
-    warmShadow = Color(0xFF4A2816),
-    dialogShadow = Color(0xFF140906),
-)
-
-val DarkMtColors = MtColors(
-    ink = Color(0xFFF7EFE8),
-    ink2 = Color(0xFFD3C2B7),
-    ink3 = Color(0xFFB5A297),
-    divider = Color(0xFF2E2520),
-    outlineStrong = Color(0xFF8A7568),
-    dialogSurface = Color(0xFF221C19),
-    primaryPressed = Color(0xFFFF8A78),
-    primaryGraphic = Color(0xFFFF6F5C),
-    onPrimaryMuted = Color(0xFFFFDAD3),
-    primaryPill = Color(0xFF7A1810),
-    primaryFooter = Color(0xFF5E0F08),
-    secondaryDeep = Color(0xFFFFA069),
-    secondaryText = Color(0xFFFFB07A),
-    secondaryRailSeparator = Color(0xFFB84A0A),
-    secondaryContainerBorder = Color(0xFF7A3A12),
-    warning = Color(0xFFF2B24A),
-    onWarning = Color(0xFF3A2600),
-    warningContainer = Color(0xFF4A3200),
-    onWarningContainer = Color(0xFFFFE3B0),
-    warningContainerBorder = Color(0xFF6B4A10),
-    profit = Color(0xFF4CC98A),
-    onProfit = Color(0xFF062B17),
-    profitContainer = Color(0xFF0F3D25),
-    onProfitContainer = Color(0xFFB7F2D0),
-    loss = Color(0xFFFF6F5C),
-    onLoss = Color(0xFF3B0C07),
-    lossContainer = Color(0xFF5E0F08),
-    onLossContainer = Color(0xFFFFDAD3),
-    successContainerBorder = Color(0xFF1F5A38),
-    errorContainerBorder = Color(0xFF7A2017),
-    online = Color(0xFF4CC98A),
-    onlineContainer = Color(0xFF0F3D25),
-    onOnlineContainer = Color(0xFFB7F2D0),
-    offline = Color(0xFFB5A297),
-    offlineContainer = Color(0xFF2A221E),
-    onOfflineContainer = Color(0xFFD3C2B7),
-    staleBadge = Color(0xFF2A221E),
-    onStaleBadge = Color(0xFFF7EFE8),
-    paused = Color(0xFFFF8B45),
-    pausedText = Color(0xFFFFB07A),
-    haltSurface = Color(0xFF4A1710),
-    onHaltSurface = Color(0xFFFFE2DB),
-    haltAccent = Color(0xFFFF7A66),
-    haltMuted = Color(0xFFFFB8AA),
-    haltTile = Color(0xFF5E2017),
-    onHaltTile = Color(0xFFFFE2DB),
-    haltOutline = Color(0xFF6B2A20),
-    haltDecorRing = Color(0xFF5E2017),
-    logBackground = Color(0xFF0F0C0A),
-    logText = Color(0xFFF3E7DC),
-    logMuted = Color(0xFFB7A79B),
-    logGutter = Color(0xFF9C877A),
-    logAccent = Color(0xFFFFB37A),
-    logMeta = Color(0xFF9DB2A6),
-    logDivider = Color(0xFF3A2E28),
-    logOk = Color(0xFF8CE8B0),
-    logOkBackground = Color(0xFF16382A),
-    logError = Color(0xFFFF9A8A),
-    logErrorBackground = Color(0xFF4A1B15),
-    logWarning = Color(0xFFFFD08A),
-    disabledContainer = Color(0xFF2A221E),
-    onDisabled = Color(0xFFB5A297),
-    disabledOutline = Color(0xFF3A2E28),
+    lossContainer = CrimsonPalette.LossContainer,
+    onLossContainer = Color(0xFFFCA5A5),
+    successContainerBorder = Color(0x4410B981),
+    errorContainerBorder = Color(0x55EF4444),
+    online = CrimsonPalette.Emerald,
+    onlineContainer = CrimsonPalette.EmeraldContainer,
+    onOnlineContainer = Color(0xFF34D399),
+    offline = CrimsonPalette.TextMuted,
+    offlineContainer = Color(0xFF181820),
+    onOfflineContainer = CrimsonPalette.TextSecondary,
+    staleBadge = Color(0xFF1C1C26),
+    onStaleBadge = CrimsonPalette.TextPrimary,
+    paused = CrimsonPalette.Ember,
+    pausedText = Color(0xFFFB923C),
+    haltSurface = Color(0xFF2B070E),
+    onHaltSurface = Color(0xFFFFE4E6),
+    haltAccent = Color(0xFFFB7185),
+    haltMuted = Color(0xFFFDA4AF),
+    haltTile = Color(0xFF4C0A17),
+    onHaltTile = Color(0xFFFFE4E6),
+    haltOutline = Color(0x66E11D48),
+    haltDecorRing = Color(0x33E11D48),
+    logBackground = Color(0xFF08080D),
+    logText = Color(0xFFF3F4F6),
+    logMuted = Color(0xFF9CA3AF),
+    logGutter = Color(0xFF6B7280),
+    logAccent = Color(0xFFFB923C),
+    logMeta = Color(0xFF34D399),
+    logDivider = Color(0x1FFFFFFF),
+    logOk = Color(0xFF34D399),
+    logOkBackground = Color(0x1F10B981),
+    logError = Color(0xFFFCA5A5),
+    logErrorBackground = Color(0x2AEF4444),
+    logWarning = Color(0xFFFCD34D),
+    disabledContainer = Color(0xFF181820),
+    onDisabled = CrimsonPalette.TextMuted,
+    disabledOutline = Color(0x1FFFFFFF),
     warmShadow = Color(0xFF000000),
     dialogShadow = Color(0xFF000000),
 )
 
-val DaylightDeskLightScheme: ColorScheme = lightColorScheme(
-    background = Color(0xFFFAF3EC),
-    onBackground = Color(0xFF1A1310),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF1A1310),
-    surfaceVariant = Color(0xFFF4E9DF),
-    onSurfaceVariant = Color(0xFF4A3B33),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFFDF8F3),
-    surfaceContainerHigh = Color(0xFFF4E9DF),
-    surfaceContainerHighest = Color(0xFFEADCCF),
-    primary = Color(0xFFC22B1F),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFE1DA),
-    onPrimaryContainer = Color(0xFF5E0F08),
-    secondary = Color(0xFFF26A1B),
-    onSecondary = Color(0xFF1F0D02),
-    secondaryContainer = Color(0xFFFFE2CC),
-    onSecondaryContainer = Color(0xFF4A1B03),
-    tertiary = Color(0xFF8A5400),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFEFC9),
-    onTertiaryContainer = Color(0xFF3D2800),
-    error = Color(0xFFC22B1F),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFE1DA),
-    onErrorContainer = Color(0xFF5E0F08),
-    outline = Color(0xFFE2D2C6),
-    outlineVariant = Color(0xFFEADCCF),
-    scrim = Color(0xFF1A1310),
-    inverseSurface = Color(0xFF332721),
-    inverseOnSurface = Color(0xFFFAF3EC),
-    inversePrimary = Color(0xFFFF8A78),
-    surfaceTint = Color(0xFFC22B1F),
-)
-
-val DaylightDeskDarkScheme: ColorScheme = darkColorScheme(
-    background = Color(0xFF14100E),
-    onBackground = Color(0xFFF7EFE8),
-    surface = Color(0xFF1D1815),
-    onSurface = Color(0xFFF7EFE8),
-    surfaceVariant = Color(0xFF2A221E),
-    onSurfaceVariant = Color(0xFFD3C2B7),
-    surfaceContainerLowest = Color(0xFF0F0C0A),
-    surfaceContainerLow = Color(0xFF1D1815),
-    surfaceContainer = Color(0xFF221C19),
-    surfaceContainerHigh = Color(0xFF2A221E),
-    surfaceContainerHighest = Color(0xFF332924),
-    primary = Color(0xFFFF6F5C),
-    onPrimary = Color(0xFF3B0C07),
-    primaryContainer = Color(0xFF6E150D),
-    onPrimaryContainer = Color(0xFFFFDAD3),
-    secondary = Color(0xFFFF8B45),
-    onSecondary = Color(0xFF3A1603),
-    secondaryContainer = Color(0xFF5A2606),
-    onSecondaryContainer = Color(0xFFFFDCC5),
-    tertiary = Color(0xFFF2B24A),
-    onTertiary = Color(0xFF3A2600),
-    tertiaryContainer = Color(0xFF4A3200),
-    onTertiaryContainer = Color(0xFFFFE3B0),
-    error = Color(0xFFFF6F5C),
-    onError = Color(0xFF3B0C07),
-    errorContainer = Color(0xFF5E0F08),
-    onErrorContainer = Color(0xFFFFDAD3),
-    outline = Color(0xFF4A3C34),
-    outlineVariant = Color(0xFF332924),
-    scrim = Color(0xFF000000),
-    inverseSurface = Color(0xFFF4E9DF),
-    inverseOnSurface = Color(0xFF1A1310),
-    inversePrimary = Color(0xFFC22B1F),
-    surfaceTint = Color(0xFFFF6F5C),
+val CrimsonDarkScheme: ColorScheme = darkColorScheme(
+    background = CrimsonPalette.Obsidian,
+    onBackground = CrimsonPalette.TextPrimary,
+    surface = CrimsonPalette.GlassSurfaceSolid,
+    onSurface = CrimsonPalette.TextPrimary,
+    surfaceVariant = Color(0xFF1A1A24),
+    onSurfaceVariant = CrimsonPalette.TextSecondary,
+    surfaceContainerLowest = Color(0xFF040407),
+    surfaceContainerLow = Color(0xFF0E0E14),
+    surfaceContainer = Color(0xFF14141C),
+    surfaceContainerHigh = Color(0xFF1B1B26),
+    surfaceContainerHighest = Color(0xFF232330),
+    primary = CrimsonPalette.Crimson,
+    onPrimary = Color.White,
+    primaryContainer = Color(0x38E11D48),
+    onPrimaryContainer = Color(0xFFFFD6DF),
+    secondary = CrimsonPalette.Ember,
+    onSecondary = Color(0xFF1A0900),
+    secondaryContainer = Color(0x2EF97316),
+    onSecondaryContainer = Color(0xFFFDBA74),
+    tertiary = Color(0xFFF59E0B),
+    onTertiary = Color(0xFF1F1200),
+    tertiaryContainer = Color(0x26F59E0B),
+    onTertiaryContainer = Color(0xFFFDE68A),
+    error = CrimsonPalette.LossRed,
+    onError = Color.White,
+    errorContainer = CrimsonPalette.LossContainer,
+    onErrorContainer = Color(0xFFFCA5A5),
+    outline = CrimsonPalette.GlassBorder,
+    outlineVariant = Color(0x18FFFFFF),
+    scrim = Color(0xCC000000),
+    inverseSurface = Color(0xFFF9FAFB),
+    inverseOnSurface = Color(0xFF09090E),
+    inversePrimary = CrimsonPalette.CrimsonDeep,
+    surfaceTint = CrimsonPalette.Crimson,
 )
 
 object MtType {
@@ -486,32 +413,59 @@ val MtTypography = Typography(
 )
 
 val MtShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(9.dp),
-    medium = RoundedCornerShape(13.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp),
 )
 
-val LocalMtColors = staticCompositionLocalOf { LightMtColors }
+val LocalMtColors = staticCompositionLocalOf { CrimsonMtColors }
 
 val MaterialTheme.mtColors: MtColors
     @Composable
     @ReadOnlyComposable
     get() = LocalMtColors.current
 
-/**
- * Warm-tinted soft shadow per DESIGN.md §4.4 (never neutral grey/black M3 defaults).
- * Level 0 = none, 1 = raised card, 2 = hero/primary button, 3 = dialog.
- */
+fun Modifier.crimsonBackdrop(): Modifier = this.drawBehind {
+    drawRect(CrimsonPalette.Obsidian)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x2EE11D48), Color.Transparent),
+            center = Offset(size.width * 0.88f, size.height * 0.08f),
+            radius = size.maxDimension * 0.65f,
+        ),
+        radius = size.maxDimension * 0.65f,
+        center = Offset(size.width * 0.88f, size.height * 0.08f),
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x1FF97316), Color.Transparent),
+            center = Offset(size.width * 0.10f, size.height * 0.42f),
+            radius = size.maxDimension * 0.55f,
+        ),
+        radius = size.maxDimension * 0.55f,
+        center = Offset(size.width * 0.10f, size.height * 0.42f),
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x18DC2626), Color.Transparent),
+            center = Offset(size.width * 0.50f, size.height * 0.92f),
+            radius = size.maxDimension * 0.50f,
+        ),
+        radius = size.maxDimension * 0.50f,
+        center = Offset(size.width * 0.50f, size.height * 0.92f),
+    )
+}
+
 fun Modifier.warmShadow(level: Int, cornerRadius: Dp = 20.dp): Modifier = composed {
     if (level <= 0) return@composed this
     val mt = MaterialTheme.mtColors
     val baseColor = if (level >= 3) mt.dialogShadow else mt.warmShadow
     val baseAlpha = when (level) {
-        1 -> 0.09f
-        2 -> 0.16f
-        else -> 0.28f
+        1 -> 0.24f
+        2 -> 0.36f
+        else -> 0.52f
     }
     val offsetY = when (level) {
         1 -> 6.dp
@@ -527,14 +481,12 @@ fun Modifier.warmShadow(level: Int, cornerRadius: Dp = 20.dp): Modifier = compos
         val r = cornerRadius.toPx()
         val y = offsetY.toPx()
         val s = spread.toPx()
-        // Outer soft halo
         drawRoundRect(
             color = baseColor.copy(alpha = baseAlpha * 0.35f),
             topLeft = Offset(-s * 0.4f, y * 0.55f),
             size = Size(size.width + s * 0.8f, size.height + s * 0.6f),
             cornerRadius = CornerRadius(r + s * 0.4f, r + s * 0.4f),
         )
-        // Inner core shadow
         drawRoundRect(
             color = baseColor.copy(alpha = baseAlpha * 0.65f),
             topLeft = Offset(0f, y * 0.35f),
@@ -545,15 +497,55 @@ fun Modifier.warmShadow(level: Int, cornerRadius: Dp = 20.dp): Modifier = compos
 }
 
 @Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 22.dp,
+    accentGlow: Boolean = false,
+    backgroundColor: Color = CrimsonPalette.GlassSurface,
+    borderBrush: Brush? = null,
+    contentPadding: PaddingValues = PaddingValues(18.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val resolvedBorder = borderBrush ?: if (accentGlow) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0x66EF4444),
+                Color(0x40F97316),
+                Color(0x22FFFFFF),
+            ),
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0x2EFFFFFF),
+                Color(0x12FFFFFF),
+            ),
+        )
+    }
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .warmShadow(level = if (accentGlow) 2 else 1, cornerRadius = cornerRadius),
+        shape = shape,
+        color = backgroundColor,
+        border = BorderStroke(1.dp, resolvedBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(contentPadding),
+            content = content,
+        )
+    }
+}
+
+@Composable
 fun Mt5ControlTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val scheme = if (darkTheme) DaylightDeskDarkScheme else DaylightDeskLightScheme
-    val mt = if (darkTheme) DarkMtColors else LightMtColors
-    CompositionLocalProvider(LocalMtColors provides mt) {
+    CompositionLocalProvider(LocalMtColors provides CrimsonMtColors) {
         MaterialTheme(
-            colorScheme = scheme,
+            colorScheme = CrimsonDarkScheme,
             typography = MtTypography,
             shapes = MtShapes,
             content = content,

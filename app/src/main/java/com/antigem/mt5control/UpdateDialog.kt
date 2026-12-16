@@ -1,5 +1,6 @@
 package com.antigem.mt5control
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,11 +31,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-private val UpdateModalBg = Color(0xFF1C1E22)
-private val UpdateCardBg = Color(0xFF25282D)
-private val UpdateAccentGreen = Color(0xFF10D97B)
-private val UpdateTextPrimary = Color(0xFFF5F7FA)
-private val UpdateTextSecondary = Color(0xFFA8B0BC)
+private val UpdateModalBg = Color(0xEE12121A)
+private val UpdateCardBg = Color(0xFF1A1A24)
+private val UpdateAccentCrimson = Color(0xFFE11D48)
+private val UpdateAccentEmber = Color(0xFFF97316)
+private val UpdateTextPrimary = Color(0xFFF9FAFB)
+private val UpdateTextSecondary = Color(0xFF9CA3AF)
 
 @Composable
 fun UpdateDialog(
@@ -56,6 +58,7 @@ fun UpdateDialog(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             color = UpdateModalBg,
+            border = BorderStroke(1.dp, Color(0x40EF4444)),
             tonalElevation = 8.dp,
         ) {
             Column(
@@ -82,11 +85,11 @@ fun UpdateDialog(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = UpdateAccentGreen.copy(alpha = 0.16f),
+                        color = UpdateAccentEmber.copy(alpha = 0.18f),
                     ) {
                         Text(
                             text = "NEW",
-                            color = UpdateAccentGreen,
+                            color = UpdateAccentEmber,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -133,7 +136,7 @@ fun UpdateDialog(
                                         .padding(top = 6.dp)
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(UpdateAccentGreen),
+                                        .background(UpdateAccentEmber),
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
@@ -155,7 +158,7 @@ fun UpdateDialog(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(CircleShape),
-                        color = UpdateAccentGreen,
+                        color = UpdateAccentCrimson,
                         trackColor = UpdateCardBg,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -204,8 +207,8 @@ fun UpdateDialog(
                             .height(46.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = UpdateAccentGreen,
-                            contentColor = Color(0xFF0A1410),
+                            containerColor = UpdateAccentCrimson,
+                            contentColor = Color.White,
                         ),
                     ) {
                         Text(

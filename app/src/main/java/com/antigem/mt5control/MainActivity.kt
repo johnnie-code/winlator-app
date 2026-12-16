@@ -10,6 +10,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -61,8 +62,10 @@ class MainActivity : ComponentActivity() {
         }
 
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
+            statusBarStyle = SystemBarStyle.dark(
                 android.graphics.Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.dark(
                 android.graphics.Color.TRANSPARENT,
             ),
         )
@@ -100,70 +103,77 @@ private fun Mt5ControlApp() {
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Column {
-                DaylightTopBar(
-                    ui = ui,
-                    flags = flags,
-                    runtimeRunning = runtime.runtimeRunning,
-                    onStopTerminal = {
-                        RuntimeManager.shutdownRuntime(context)
-                        showMessage("MT5 runtime stopped")
-                    },
-                    onLaunchTerminal = {
-                        if (!RuntimeManager.launchMt5Terminal(context)) {
-                            activeTab = NavTab.SETUP
-                            showMessage("Initialize Wine/Box64 runtime first")
-                        }
-                    },
-                )
-                SignalRail(
-                    ui = ui,
-                    flags = flags,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .crimsonBackdrop(),
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            topBar = {
+                Column {
+                    DaylightTopBar(
+                        ui = ui,
+                        flags = flags,
+                        runtimeRunning = runtime.runtimeRunning,
+                        onStopTerminal = {
+                            RuntimeManager.shutdownRuntime(context)
+                            showMessage("MT5 runtime stopped")
+                        },
+                        onLaunchTerminal = {
+                            if (!RuntimeManager.launchMt5Terminal(context)) {
+                                activeTab = NavTab.SETUP
+                                showMessage("Initialize Wine/Box64 runtime first")
+                            }
+                        },
+                    )
+                    SignalRail(
+                        ui = ui,
+                        flags = flags,
+                        activeTab = activeTab,
+                        sharedFolderName = workspaceName,
+                    )
+                }
+            },
+            bottomBar = {
+                DaylightBottomNav(
                     activeTab = activeTab,
+                    onSelect = { activeTab = it },
+                )
+            },
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = Color(0xE6181822),
+                        contentColor = CrimsonPalette.TextPrimary,
+                        actionColor = CrimsonPalette.Ember,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+            },
+        ) { innerPadding ->
+            val contentModifier = Modifier.padding(innerPadding)
+            when (activeTab) {
+                NavTab.DESK -> DeskScreen(
+                    ui = ui,
+                    flags = flags,
+                    modifier = contentModifier,
+                )
+                NavTab.SETUP -> SetupScreen(
+                    ui = ui,
+                    onShowMessage = showMessage,
+                    modifier = contentModifier,
+                )
+                NavTab.JOBS -> JobsScreen(
                     sharedFolderName = workspaceName,
+                    onGoToSetup = { activeTab = NavTab.SETUP },
+                    onShowMessage = showMessage,
+                    modifier = contentModifier,
                 )
             }
-        },
-        bottomBar = {
-            DaylightBottomNav(
-                activeTab = activeTab,
-                onSelect = { activeTab = it },
-            )
-        },
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = MaterialTheme.colorScheme.inverseSurface,
-                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                    actionColor = Color(0xFFFF8B45),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-        },
-    ) { innerPadding ->
-        val contentModifier = Modifier.padding(innerPadding)
-        when (activeTab) {
-            NavTab.DESK -> DeskScreen(
-                ui = ui,
-                flags = flags,
-                modifier = contentModifier,
-            )
-            NavTab.SETUP -> SetupScreen(
-                ui = ui,
-                onShowMessage = showMessage,
-                modifier = contentModifier,
-            )
-            NavTab.JOBS -> JobsScreen(
-                sharedFolderName = workspaceName,
-                onGoToSetup = { activeTab = NavTab.SETUP },
-                modifier = contentModifier,
-            )
         }
     }
 

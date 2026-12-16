@@ -1,0 +1,603 @@
+package com.antigem.mt5control
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+
+enum class JobType(val wire: String, val label: String) {
+    COMPILE("compile", "Compile"),
+    BACKTEST("backtest", "Backtest"),
+    ATTACH("attach", "Attach EA"),
+}
+
+enum class JobState(val wire: String) {
+    QUEUED("queued"),
+    RUNNING("running"),
+    DONE("done"),
+    ERROR("error"),
+}
+
+data class BacktestDeal(
+    val index: Int,
+    val time: String,
+    val symbol: String,
+    val type: String,
+    val volume: String,
+    val price: String,
+    val profit: Double,
+    val balance: Double,
+)
+
+data class BacktestReport(
+    val netProfit: Double = 0.0,
+    val profitFactor: Double = 0.0,
+    val maxDrawdownPct: Double = 0.0,
+    val totalTrades: Int = 0,
+    val winRatePct: Double = 0.0,
+    val sharpeRatio: Double = 0.0,
+    val recoveryFactor: Double = 0.0,
+    val initialDeposit: Double = 10000.0,
+    val deals: List<BacktestDeal> = emptyList(),
+    val equityCurve: List<Double> = emptyList(),
+)
+
+data class Mt5Job(
+    val id: String,
+    val type: JobType,
+    val expert: String,
+    val symbol: String = "",
+    val period: String = "",
+    val visual: Boolean = false,
+    val state: JobState = JobState.QUEUED,
+    val stage: String = "queued",
+    val message: String = "Waiting for watcher…",
+    val updatedAt: Long = 0L,
+    val compileLogLines: List<String> = emptyList(),
+    val compileErrors: List<String> = emptyList(),
+    val compileWarnings: List<String> = emptyList(),
+    val report: BacktestReport? = null,
+)
+
+data class ExpertEntry(
+    val name: String,
+    val file: File,
+    val isBuiltIn: Boolean = false,
+)
+
+data class JobsUiState(
+    val experts: List<ExpertEntry> = emptyList(),
+    val jobs: List<Mt5Job> = emptyList(),
+    val selectedJobId: String? = null,
+    val lastError: String? = null,
+)
+
+object JobManager {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _state = MutableStateFlow(JobsUiState())
+    val state: StateFlow<JobsUiState> = _state.asStateFlow()
+
+    private var pollJob: Job? = null
+
+    fun getMt5CtlDir(context: Context): File =
+        File(RuntimeManager.getWorkspaceDir(context), "mt5ctl").apply { mkdirs() }
+
+    fun getJobsDir(context: Context): File =
+        File(getMt5CtlDir(context), "jobs").apply { mkdirs() }
+
+    fun getLibraryDir(context: Context): File =
+        File(getMt5CtlDir(context), "library").apply { mkdirs() }
+
+    fun startPolling(context: Context) {
+        val appCtx = context.applicationContext
+        refreshAll(appCtx)
+        if (pollJob?.isActive == true) return
+        pollJob = scope.launch {
+            while (isActive) {
+                refreshAll(appCtx)
+                delay(1500L)
+            }
+        }
+    }
+
+    fun stopPolling() {
+        pollJob?.cancel()
+        pollJob = null
+    }
+
+    fun selectJob(jobId: String?) {
+        _state.update { it.copy(selectedJobId = jobId) }
+    }
+
+    fun refreshAll(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            val experts = loadExperts(appCtx)
+            val jobs = loadJobs(appCtx)
+            _state.update { prev ->
+                val activeSel = prev.selectedJobId?.takeIf { id -> jobs.any { it.id == id } }
+                    ?: jobs.firstOrNull()?.id
+                prev.copy(
+                    experts = experts,
+                    jobs = jobs,
+                    selectedJobId = activeSel,
+                )
+            }
+        } catch (e: Exception) {
+            _state.update { it.copy(lastError = e.message) }
+        }
+    }
+
+    fun importMq5FromUri(context: Context, uri: Uri): Result<ExpertEntry> {
+        return try {
+            val appCtx = context.applicationContext
+            val rawName = resolveDisplayName(appCtx, uri) ?: "CustomEA.mq5"
+            val baseName = sanitizeExpertName(rawName.removeSuffix(".mq5").removeSuffix(".MQ5"))
+            val libFile = File(getLibraryDir(appCtx), "$baseName.mq5")
+
+            appCtx.contentResolver.openInputStream(uri)?.use { input ->
+                libFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return Result.failure(IllegalStateException("Could not open selected file"))
+
+            // Also mirror into any existing MQL5/Experts directory in the embedded runtime
+            copyToRuntimeExpertsDirs(appCtx, libFile, "$baseName.mq5")
+
+            refreshAll(appCtx)
+            Result.success(ExpertEntry(name = baseName, file = libFile, isBuiltIn = false))
+        } catch (e: Exception) {
+            _state.update { it.copy(lastError = "Import failed: ${e.message}") }
+            Result.failure(e)
+        }
+    }
+
+    fun submitCompileJob(context: Context, expertName: String): Result<Mt5Job> {
+        val appCtx = context.applicationContext
+        val cleanName = sanitizeExpertName(expertName)
+        val sourceFile = findExpertFile(appCtx, cleanName)
+            ?: return Result.failure(IllegalStateException("Source file for $cleanName not found"))
+
+        val ts = System.currentTimeMillis()
+        val jobId = "job_$ts"
+        val jobDir = File(getJobsDir(appCtx), jobId).apply { mkdirs() }
+        sourceFile.copyTo(File(jobDir, "source.mq5"), overwrite = true)
+
+        val request = buildString {
+            appendLine("type=compile")
+            appendLine("expert=$cleanName")
+            appendLine("source=source.mq5")
+            appendLine("created_at=$ts")
+        }
+        File(jobDir, "request.txt").writeText(request)
+
+        refreshAll(appCtx)
+        selectJob(jobId)
+        return Result.success(
+            Mt5Job(
+                id = jobId,
+                type = JobType.COMPILE,
+                expert = cleanName,
+                state = JobState.QUEUED,
+                stage = "queued",
+                message = "Queued for MetaEditor…",
+                updatedAt = ts,
+            ),
+        )
+    }
+
+    fun submitBacktestJob(
+        context: Context,
+        expertName: String,
+        symbol: String,
+        period: String,
+        model: Int,
+        fromDate: String,
+        toDate: String,
+        deposit: String,
+        currency: String,
+        leverage: String,
+        visual: Boolean,
+    ): Result<Mt5Job> {
+        val appCtx = context.applicationContext
+        val cleanName = sanitizeExpertName(expertName)
+        val ts = System.currentTimeMillis()
+        val jobId = "job_$ts"
+        val jobDir = File(getJobsDir(appCtx), jobId).apply { mkdirs() }
+
+        val sourceFile = findExpertFile(appCtx, cleanName)
+        val hasSource = sourceFile != null
+        if (sourceFile != null) {
+            sourceFile.copyTo(File(jobDir, "source.mq5"), overwrite = true)
+        }
+
+        val request = buildString {
+            appendLine("type=backtest")
+            appendLine("expert=$cleanName")
+            if (hasSource) appendLine("source=source.mq5")
+            appendLine("symbol=${symbol.trim().ifBlank { "EURUSD" }}")
+            appendLine("period=${period.trim().ifBlank { "H1" }}")
+            appendLine("model=$model")
+            appendLine("from=${fromDate.trim().ifBlank { "2025.01.01" }}")
+            appendLine("to=${toDate.trim().ifBlank { "2025.06.01" }}")
+            appendLine("deposit=${deposit.trim().ifBlank { "10000" }}")
+            appendLine("currency=${currency.trim().ifBlank { "USD" }}")
+            appendLine("leverage=${leverage.trim().ifBlank { "100" }}")
+            appendLine("visual=${if (visual) "1" else "0"}")
+            appendLine("created_at=$ts")
+        }
+        File(jobDir, "request.txt").writeText(request)
+
+        refreshAll(appCtx)
+        selectJob(jobId)
+        return Result.success(
+            Mt5Job(
+                id = jobId,
+                type = JobType.BACKTEST,
+                expert = cleanName,
+                symbol = symbol,
+                period = period,
+                visual = visual,
+                state = JobState.QUEUED,
+                stage = "queued",
+                message = "Queued for Strategy Tester…",
+                updatedAt = ts,
+            ),
+        )
+    }
+
+    fun submitAttachJob(
+        context: Context,
+        expertName: String,
+        symbol: String,
+        period: String,
+    ): Result<Mt5Job> {
+        val appCtx = context.applicationContext
+        val cleanName = sanitizeExpertName(expertName)
+        val ts = System.currentTimeMillis()
+        val jobId = "job_$ts"
+        val jobDir = File(getJobsDir(appCtx), jobId).apply { mkdirs() }
+
+        val request = buildString {
+            appendLine("type=attach")
+            appendLine("expert=$cleanName")
+            appendLine("symbol=${symbol.trim().ifBlank { "EURUSD" }}")
+            appendLine("period=${period.trim().ifBlank { "H1" }}")
+            appendLine("created_at=$ts")
+        }
+        File(jobDir, "request.txt").writeText(request)
+
+        refreshAll(appCtx)
+        selectJob(jobId)
+        return Result.success(
+            Mt5Job(
+                id = jobId,
+                type = JobType.ATTACH,
+                expert = cleanName,
+                symbol = symbol,
+                period = period,
+                state = JobState.QUEUED,
+                stage = "queued",
+                message = "Queued to attach $cleanName on $symbol $period…",
+                updatedAt = ts,
+            ),
+        )
+    }
+
+    private fun loadExperts(context: Context): List<ExpertEntry> {
+        val result = mutableListOf<ExpertEntry>()
+        val builtIn = File(getMt5CtlDir(context), "MT5Control.mq5")
+        if (builtIn.isFile) {
+            result.add(ExpertEntry(name = "MT5Control", file = builtIn, isBuiltIn = true))
+        }
+        val libDir = getLibraryDir(context)
+        libDir.listFiles()
+            ?.filter { it.isFile && it.extension.equals("mq5", ignoreCase = true) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.forEach { f ->
+                val name = f.nameWithoutExtension
+                if (result.none { it.name.equals(name, ignoreCase = true) }) {
+                    result.add(ExpertEntry(name = name, file = f, isBuiltIn = false))
+                }
+            }
+        return result
+    }
+
+    private fun findExpertFile(context: Context, expertName: String): File? {
+        if (expertName.equals("MT5Control", ignoreCase = true)) {
+            val builtIn = File(getMt5CtlDir(context), "MT5Control.mq5")
+            if (builtIn.isFile) return builtIn
+        }
+        val libFile = File(getLibraryDir(context), "$expertName.mq5")
+        return if (libFile.isFile) libFile else null
+    }
+
+    private fun loadJobs(context: Context): List<Mt5Job> {
+        val jobsDir = getJobsDir(context)
+        val dirs = jobsDir.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("job_") }
+            ?.sortedByDescending { it.name }
+            ?: return emptyList()
+
+        return dirs.take(30).mapNotNull { dir ->
+            val reqFile = when {
+                File(dir, "request.done").isFile -> File(dir, "request.done")
+                File(dir, "request.txt").isFile -> File(dir, "request.txt")
+                else -> return@mapNotNull null
+            }
+            val reqMap = parseKvFile(reqFile)
+            val statusFile = File(dir, "status.txt")
+            val statusMap = if (statusFile.isFile) parseKvFile(statusFile) else emptyMap()
+
+            val type = when (reqMap["type"]?.lowercase(Locale.US)) {
+                "backtest" -> JobType.BACKTEST
+                "attach" -> JobType.ATTACH
+                else -> JobType.COMPILE
+            }
+            val state = when (statusMap["state"]?.lowercase(Locale.US)) {
+                "running" -> JobState.RUNNING
+                "done" -> JobState.DONE
+                "error" -> JobState.ERROR
+                else -> JobState.QUEUED
+            }
+            val logFile = File(dir, "compile.log")
+            val logLines = if (logFile.isFile) readTextSmart(logFile).lines().filter { it.isNotBlank() } else emptyList()
+            val errors = logLines.filter { it.contains("error", ignoreCase = true) && !it.contains("0 error", ignoreCase = true) }
+            val warnings = logLines.filter { it.contains("warning", ignoreCase = true) && !it.contains("0 warning", ignoreCase = true) }
+
+            val reportFile = File(dir, "report.html")
+            val report = if (state == JobState.DONE && reportFile.isFile) {
+                parseBacktestReport(readTextSmart(reportFile), reqMap["deposit"]?.toDoubleOrNull() ?: 10000.0)
+            } else {
+                null
+            }
+
+            Mt5Job(
+                id = dir.name,
+                type = type,
+                expert = reqMap["expert"] ?: "Unknown",
+                symbol = reqMap["symbol"] ?: "",
+                period = reqMap["period"] ?: "",
+                visual = reqMap["visual"] == "1",
+                state = state,
+                stage = statusMap["stage"] ?: if (state == JobState.QUEUED) "queued" else "",
+                message = statusMap["message"] ?: if (state == JobState.QUEUED) "Waiting for watcher…" else "",
+                updatedAt = statusMap["updated_at"]?.toLongOrNull()
+                    ?: reqMap["created_at"]?.toLongOrNull()
+                    ?: dir.lastModified(),
+                compileLogLines = logLines,
+                compileErrors = errors,
+                compileWarnings = warnings,
+                report = report,
+            )
+        }
+    }
+
+    private fun parseKvFile(file: File): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        readTextSmart(file).lines().forEach { line ->
+            val idx = line.indexOf('=')
+            if (idx > 0) {
+                val k = line.substring(0, idx).trim().lowercase(Locale.US)
+                val v = line.substring(idx + 1).trim()
+                map[k] = v
+            }
+        }
+        return map
+    }
+
+    private fun readTextSmart(file: File): String {
+        val bytes = file.readBytes()
+        if (bytes.size >= 2) {
+            if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+                return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            }
+            if (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+                return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+            }
+            // Heuristic: UTF-16LE without BOM has 0x00 in odd positions for ASCII
+            val sampleLimit = minOf(bytes.size, 64)
+            var nullOdd = 0
+            var i = 1
+            while (i < sampleLimit) {
+                if (bytes[i] == 0.toByte()) nullOdd++
+                i += 2
+            }
+            if (nullOdd >= sampleLimit / 4) {
+                return String(bytes, Charsets.UTF_16LE)
+            }
+        }
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    internal fun parseBacktestReport(html: String, defaultDeposit: Double): BacktestReport {
+        val clean = html.replace("\u00A0", " ").replace("&nbsp;", " ")
+        val deposit = extractMetricDouble(clean, listOf("Initial Deposit")) ?: defaultDeposit
+        val netProfit = extractMetricDouble(clean, listOf("Total Net Profit", "Net Profit")) ?: 0.0
+        val profitFactor = extractMetricDouble(clean, listOf("Profit Factor")) ?: 0.0
+        val sharpe = extractMetricDouble(clean, listOf("Sharpe Ratio")) ?: 0.0
+        val recovery = extractMetricDouble(clean, listOf("Recovery Factor")) ?: 0.0
+        val totalTrades = extractMetricDouble(clean, listOf("Total Trades"))?.toInt() ?: 0
+        val maxDdPct = extractDrawdownPct(clean) ?: 0.0
+        var winRatePct = extractPercentMetric(clean, listOf("Profit Trades")) ?: 0.0
+
+        val deals = parseDealsFromHtml(clean, deposit)
+        if (winRatePct == 0.0 && deals.isNotEmpty()) {
+            val closed = deals.filter { it.profit != 0.0 }
+            if (closed.isNotEmpty()) {
+                val wins = closed.count { it.profit > 0.0 }
+                winRatePct = (wins.toDouble() / closed.size.toDouble()) * 100.0
+            }
+        }
+
+        val equityCurve = buildList {
+            add(deposit)
+            if (deals.isNotEmpty()) {
+                var running = deposit
+                deals.forEach { d ->
+                    if (d.balance > 0.0) {
+                        running = d.balance
+                        add(d.balance)
+                    } else if (d.profit != 0.0) {
+                        running += d.profit
+                        add(running)
+                    }
+                }
+            } else {
+                add(deposit + netProfit)
+            }
+        }
+
+        return BacktestReport(
+            netProfit = netProfit,
+            profitFactor = profitFactor,
+            maxDrawdownPct = maxDdPct,
+            totalTrades = if (totalTrades > 0) totalTrades else deals.count { it.profit != 0.0 },
+            winRatePct = winRatePct,
+            sharpeRatio = sharpe,
+            recoveryFactor = recovery,
+            initialDeposit = deposit,
+            deals = deals,
+            equityCurve = equityCurve,
+        )
+    }
+
+    private fun extractMetricDouble(html: String, labels: List<String>): Double? {
+        for (label in labels) {
+            val regex = Regex(
+                """${Regex.escape(label)}[^<]*</t[dh]>\s*<t[dh][^>]*>\s*(?:<b>)?\s*([-+]?[0-9\s.,]+)""",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+            )
+            val match = regex.find(html)
+            if (match != null) {
+                val num = parseLooseDouble(match.groupValues[1])
+                if (num != null) return num
+            }
+        }
+        return null
+    }
+
+    private fun extractDrawdownPct(html: String): Double? {
+        val labels = listOf("Balance Drawdown Maximal", "Equity Drawdown Maximal", "Maximal Drawdown")
+        for (label in labels) {
+            val regex = Regex(
+                """${Regex.escape(label)}[^<]*</t[dh]>\s*<t[dh][^>]*>[^<]*?\(([0-9.,]+)\s*%\)""",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+            )
+            val match = regex.find(html)
+            if (match != null) {
+                val num = parseLooseDouble(match.groupValues[1])
+                if (num != null) return num
+            }
+        }
+        return null
+    }
+
+    private fun extractPercentMetric(html: String, labels: List<String>): Double? {
+        for (label in labels) {
+            val regex = Regex(
+                """${Regex.escape(label)}[^<]*</t[dh]>\s*<t[dh][^>]*>[^<]*?\(([0-9.,]+)\s*%\)""",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+            )
+            val match = regex.find(html)
+            if (match != null) {
+                val num = parseLooseDouble(match.groupValues[1])
+                if (num != null) return num
+            }
+        }
+        return null
+    }
+
+    private fun parseDealsFromHtml(html: String, initialDeposit: Double): List<BacktestDeal> {
+        val rowRegex = Regex("""<tr[^>]*>(.*?)</tr>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val cellRegex = Regex("""<t[dh][^>]*>(.*?)</t[dh]>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val tagStripRegex = Regex("""<[^>]+>""")
+
+        val deals = mutableListOf<BacktestDeal>()
+        var inDealsSection = html.contains("Deals", ignoreCase = true).not()
+        var runningBalance = initialDeposit
+
+        for (rowMatch in rowRegex.findAll(html)) {
+            val rowHtml = rowMatch.groupValues[1]
+            if (rowHtml.contains("Deals", ignoreCase = true) && !rowHtml.contains("<td", ignoreCase = true)) {
+                inDealsSection = true
+                continue
+            }
+            val cells = cellRegex.findAll(rowHtml)
+                .map { tagStripRegex.replace(it.groupValues[1], "").trim() }
+                .toList()
+            if (cells.size >= 11 && cells[0].matches(Regex("""\d{4}\.\d{2}\.\d{2}.*"""))) {
+                if (!inDealsSection && cells.size < 12) continue
+                val type = cells[3].lowercase(Locale.US)
+                if (type == "balance" && deals.isEmpty()) continue
+                val profit = parseLooseDouble(cells.getOrNull(10) ?: "") ?: 0.0
+                val balance = parseLooseDouble(cells.getOrNull(11) ?: "") ?: run {
+                    runningBalance += profit
+                    runningBalance
+                }
+                runningBalance = balance
+                deals.add(
+                    BacktestDeal(
+                        index = deals.size + 1,
+                        time = cells[0],
+                        symbol = cells.getOrNull(2) ?: "",
+                        type = cells[3],
+                        volume = cells.getOrNull(5) ?: "",
+                        price = cells.getOrNull(6) ?: "",
+                        profit = profit,
+                        balance = balance,
+                    ),
+                )
+            }
+        }
+        return deals
+    }
+
+    private fun parseLooseDouble(raw: String): Double? {
+        val cleaned = raw.replace(" ", "").replace(",", "")
+        return cleaned.toDoubleOrNull()
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String? {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) return c.getString(idx)
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')
+    }
+
+    private fun sanitizeExpertName(raw: String): String {
+        val cleaned = raw.trim().replace(Regex("""[^A-Za-z0-9_-]"""), "_")
+        return cleaned.ifBlank { "CustomEA" }
+    }
+
+    private fun copyToRuntimeExpertsDirs(context: Context, source: File, fileName: String) {
+        try {
+            val containerRoot = File(context.filesDir, "imagefs/home/xuser/.wine/drive_c")
+            if (!containerRoot.isDirectory) return
+            containerRoot.walkTopDown().maxDepth(6).forEach { dir ->
+                if (dir.isDirectory && dir.name.equals("Experts", ignoreCase = true) &&
+                    dir.parentFile?.name.equals("MQL5", ignoreCase = true)
+                ) {
+                    source.copyTo(File(dir, fileName), overwrite = true)
+                }
+            }
+        } catch (_: Exception) {
+            // Non-fatal: watch.bat also copies source.mq5 into MT5_DATA\MQL5\Experts\
+        }
+    }
+}
