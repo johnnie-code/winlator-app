@@ -63,6 +63,8 @@ object RuntimeManager {
     private const val CONTAINER_NAME = "MT5 Desk"
     private const val INSTALLER_FILENAME = "mt5setup.exe"
     private const val START_BAT_FILENAME = "start_mt5.bat"
+    private const val DEFAULT_INSTALLER_URL =
+        "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
     private const val PREFS_NAME = "mt5_runtime_prefs"
     private const val KEY_LOGIN = "broker_login"
     private const val KEY_PASSWORD = "broker_password"
@@ -414,6 +416,13 @@ object RuntimeManager {
         val manager = ContainerManager(appCtx)
         val container = findDeskContainer(manager) ?: return false
 
+        val hasInstalledMt5 = findTerminalInContainer(container)
+        val hasInstaller = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
+        if (!hasInstalledMt5 && !hasInstaller) {
+            downloadMt5Installer(appCtx, DEFAULT_INSTALLER_URL, "MetaQuotes")
+            return false
+        }
+
         val intent = Intent(context, XServerDisplayActivity::class.java).apply {
             putExtra("container_id", container.id)
             putExtra("exec_path", getStartScriptFile(appCtx).absolutePath)
@@ -422,6 +431,23 @@ object RuntimeManager {
         context.startActivity(intent)
         _state.update { it.copy(runtimeRunning = true) }
         return true
+    }
+
+    private fun findTerminalInContainer(container: Container): Boolean {
+        val driveC = File(container.rootDir, ".wine/drive_c")
+        if (!driveC.isDirectory) return false
+        val candidates = mutableListOf(
+            File(driveC, "MT5/terminal64.exe"),
+            File(driveC, "Program Files/MetaTrader 5/terminal64.exe"),
+        )
+        listOf("Program Files", "Program Files (x86)").forEach { pf ->
+            File(driveC, pf).listFiles()?.forEach { sub ->
+                if (sub.isDirectory) {
+                    candidates.add(File(sub, "terminal64.exe"))
+                }
+            }
+        }
+        return candidates.any { it.isFile }
     }
 
     fun launchVisualBacktest(context: Context): Boolean = launchMt5Terminal(context)
@@ -495,7 +521,22 @@ object RuntimeManager {
               if exist "D:\$INSTALLER_FILENAME" (
                 echo Installing MetaTrader 5...
                 start /wait "" "D:\$INSTALLER_FILENAME" /auto
-                call :find_mt5
+                for /L %%I in (1,1,10) do (
+                  if not defined MT5_DIR (
+                    call :find_mt5
+                    if not defined MT5_DIR ping -n 3 127.0.0.1 >nul
+                  )
+                )
+                if not defined MT5_DIR (
+                  echo Opening interactive MT5 installer...
+                  start /wait "" "D:\$INSTALLER_FILENAME"
+                  for /L %%I in (1,1,20) do (
+                    if not defined MT5_DIR (
+                      call :find_mt5
+                      if not defined MT5_DIR ping -n 3 127.0.0.1 >nul
+                    )
+                  )
+                )
               )
             )
             if defined MT5_DIR (
