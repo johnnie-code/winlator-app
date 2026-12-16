@@ -39,10 +39,14 @@ jobs:
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;24.0.8215888" "cmake;3.22.1"
 
       - name: Decode permanent signing keystore
-        if: ${{ secrets.CRIMSON_KEYSTORE_B64 != '' }}
+        env:
+          CRIMSON_KEYSTORE_B64: ${{ secrets.CRIMSON_KEYSTORE_B64 }}
         shell: bash
         run: |
-          echo "${{ secrets.CRIMSON_KEYSTORE_B64 }}" | base64 -d > "${{ runner.temp }}/crimsondesk.jks"
+          if [ -z "${CRIMSON_KEYSTORE_B64:-}" ]; then
+            echo "ERROR: CRIMSON_KEYSTORE_B64 secret is missing"; exit 1
+          fi
+          echo "$CRIMSON_KEYSTORE_B64" | base64 -d > "${{ runner.temp }}/crimsondesk.jks"
           echo "CRIMSON_KEYSTORE_FILE=${{ runner.temp }}/crimsondesk.jks" >> "$GITHUB_ENV"
 
       - name: Build signed APK
