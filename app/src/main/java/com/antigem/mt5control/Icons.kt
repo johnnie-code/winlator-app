@@ -323,3 +323,91 @@ fun ExternalLinkIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 16.
         drawLine(color, Offset(w * 0.84f, h * 0.16f), Offset(w * 0.84f, h * 0.40f), strokeWidth = sw, cap = StrokeCap.Round)
     }
 }
+
+@Composable
+fun MarketChartIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = 1.9.dp.toPx()
+        // Candlestick 1 (left)
+        drawLine(color, Offset(w * 0.25f, h * 0.24f), Offset(w * 0.25f, h * 0.80f), strokeWidth = sw * 0.8f, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.16f, h * 0.38f),
+            size = Size(w * 0.18f, h * 0.28f),
+            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+        )
+        // Candlestick 2 (middle)
+        drawLine(color, Offset(w * 0.52f, h * 0.16f), Offset(w * 0.52f, h * 0.72f), strokeWidth = sw * 0.8f, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.43f, h * 0.26f),
+            size = Size(w * 0.18f, h * 0.30f),
+            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+        )
+        // Candlestick 3 (right)
+        drawLine(color, Offset(w * 0.79f, h * 0.30f), Offset(w * 0.79f, h * 0.86f), strokeWidth = sw * 0.8f, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.70f, h * 0.44f),
+            size = Size(w * 0.18f, h * 0.26f),
+            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+        )
+    }
+}
+
+@Composable
+fun PlusIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = 2.dp.toPx()
+        drawLine(color, Offset(w * 0.5f, h * 0.18f), Offset(w * 0.5f, h * 0.82f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.18f, h * 0.5f), Offset(w * 0.82f, h * 0.5f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+fun ShieldIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = 1.8.dp.toPx()
+        val p = Path().apply {
+            moveTo(w * 0.5f, h * 0.12f)
+            lineTo(w * 0.84f, h * 0.26f)
+            lineTo(w * 0.84f, h * 0.52f)
+            cubicTo(w * 0.84f, h * 0.74f, w * 0.5f, h * 0.88f, w * 0.5f, h * 0.88f)
+            cubicTo(w * 0.5f, h * 0.88f, w * 0.16f, h * 0.74f, w * 0.16f, h * 0.52f)
+            lineTo(w * 0.16f, h * 0.26f)
+            close()
+        }
+        drawPath(p, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+fun EditCodeIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = 1.8.dp.toPx()
+        // Left bracket <
+        val left = Path().apply {
+            moveTo(w * 0.34f, h * 0.28f)
+            lineTo(w * 0.14f, h * 0.50f)
+            lineTo(w * 0.34f, h * 0.72f)
+        }
+        drawPath(left, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // Right bracket >
+        val right = Path().apply {
+            moveTo(w * 0.66f, h * 0.28f)
+            lineTo(w * 0.86f, h * 0.50f)
+            lineTo(w * 0.66f, h * 0.72f)
+        }
+        drawPath(right, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // Slash /
+        drawLine(color, Offset(w * 0.56f, h * 0.24f), Offset(w * 0.44f, h * 0.76f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}

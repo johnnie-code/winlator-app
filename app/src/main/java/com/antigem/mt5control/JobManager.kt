@@ -164,6 +164,31 @@ object JobManager {
         }
     }
 
+    fun readExpertSource(context: Context, expertName: String): String {
+        val cleanName = sanitizeExpertName(expertName)
+        val file = findExpertFile(context.applicationContext, cleanName) ?: return ""
+        return try {
+            file.readText()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun saveExpertSource(context: Context, expertName: String, source: String): Result<Unit> {
+        val appCtx = context.applicationContext
+        val cleanName = sanitizeExpertName(expertName)
+        val file = findExpertFile(appCtx, cleanName)
+            ?: return Result.failure(IllegalStateException("Source file for $cleanName not found"))
+        return try {
+            file.writeText(source)
+            copyToRuntimeExpertsDirs(appCtx, file, "$cleanName.mq5")
+            refreshAll(appCtx)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     fun submitCompileJob(context: Context, expertName: String): Result<Mt5Job> {
         val appCtx = context.applicationContext
         val cleanName = sanitizeExpertName(expertName)

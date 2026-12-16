@@ -1,5 +1,6 @@
 package com.antigem.mt5control
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,19 +30,24 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,8 +80,9 @@ import kotlin.math.abs
 
 enum class NavTab(val label: String) {
     DESK("Desk"),
-    SETUP("Setup"),
+    MARKET("Market"),
     JOBS("Jobs"),
+    SETUP("Setup"),
 }
 
 @Composable
@@ -281,6 +290,15 @@ fun SignalRail(
             )
             chipText = if (ui.online) "READY" else "STEP"
         }
+        activeTab == NavTab.MARKET -> {
+            bg = Color(0xAA16121A)
+            fg = CrimsonPalette.Emerald
+            sepColor = CrimsonPalette.Ember
+            val sym = snap?.ea?.symbol?.ifBlank { null } ?: "MARKET"
+            val qCount = snap?.quotes?.size ?: 0
+            items = listOf(sym, "$qCount QUOTES", "CHARTS & HISTORY")
+            chipText = if (ui.online) "LIVE" else "IDLE"
+        }
         activeTab == NavTab.JOBS -> {
             bg = Color(0xAA16121A)
             fg = Color(0xFFFDBA74)
@@ -378,7 +396,7 @@ fun DaylightBottomNav(
     onSelect: (NavTab) -> Unit,
 ) {
     val mt = MaterialTheme.mtColors
-    val tabs = listOf(NavTab.DESK, NavTab.JOBS, NavTab.SETUP)
+    val tabs = listOf(NavTab.DESK, NavTab.MARKET, NavTab.JOBS, NavTab.SETUP)
     val pillBrush = Brush.horizontalGradient(
         colors = listOf(CrimsonPalette.Crimson, CrimsonPalette.Ember),
     )
@@ -386,7 +404,7 @@ fun DaylightBottomNav(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -400,9 +418,9 @@ fun DaylightBottomNav(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .height(62.dp)
+                    .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEach { tab ->
@@ -411,8 +429,8 @@ fun DaylightBottomNav(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(24.dp))
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(23.dp))
                             .then(
                                 if (selected) {
                                     Modifier.background(brush = pillBrush)
@@ -425,16 +443,18 @@ fun DaylightBottomNav(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             when (tab) {
-                                NavTab.DESK -> DeskGridIcon(color = fg, size = 18.dp)
-                                NavTab.JOBS -> JobsDocIcon(color = fg, size = 18.dp)
-                                NavTab.SETUP -> SetupChecklistIcon(color = fg, size = 18.dp)
+                                NavTab.DESK -> DeskGridIcon(color = fg, size = 16.dp)
+                                NavTab.MARKET -> MarketChartIcon(color = fg, size = 16.dp)
+                                NavTab.JOBS -> JobsDocIcon(color = fg, size = 16.dp)
+                                NavTab.SETUP -> SetupChecklistIcon(color = fg, size = 16.dp)
                             }
                             Text(
                                 text = tab.label,
-                                style = MtType.bodyMd.copy(
+                                style = MtType.bodySm.copy(
+                                    fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 ),
                                 color = fg,
@@ -452,6 +472,7 @@ fun DaylightBottomNav(
 fun DeskScreen(
     ui: UiState,
     flags: ControlFlags,
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val mt = MaterialTheme.mtColors
@@ -460,10 +481,45 @@ fun DeskScreen(
     val positions = snap?.positions ?: emptyList()
     val eventsDesc = remember(ui.events) { ui.events.asReversed().take(50) }
     val isHalted = ui.online && ((snap?.ea?.halted == true) || flags.killSwitch)
+    val guards by ControlStore.guards.collectAsState()
 
     var showKillConfirm by remember { mutableStateOf(false) }
     var showReleaseConfirm by remember { mutableStateOf(false) }
     var showCloseAllConfirm by remember { mutableStateOf(false) }
+    var showOrderTicket by remember { mutableStateOf(false) }
+    var editingPos by remember { mutableStateOf<Position?>(null) }
+
+    if (showOrderTicket) {
+        OrderTicketDialog(
+            initialSymbol = snap?.ea?.symbol?.ifBlank { null } ?: snap?.quotes?.firstOrNull()?.symbol ?: "EURUSD",
+            initialIsBuy = true,
+            quotes = snap?.quotes ?: emptyList(),
+            account = snap?.account,
+            onDismiss = { showOrderTicket = false },
+            onSubmitted = { msg ->
+                showOrderTicket = false
+                onShowMessage(msg)
+            },
+        )
+    }
+
+    editingPos?.let { pos ->
+        EditSlTpDialog(
+            pos = pos,
+            onSave = { sl, tp ->
+                ControlStore.enqueueCommand(
+                    type = "modify_pos",
+                    symbol = pos.symbol,
+                    sl = sl,
+                    tp = tp,
+                    ticket = pos.ticket,
+                )
+                onShowMessage("Modify #${pos.ticket} queued")
+                editingPos = null
+            },
+            onDismiss = { editingPos = null },
+        )
+    }
 
     if (showKillConfirm) {
         KillSwitchConfirmDialog(
@@ -543,10 +599,32 @@ fun DeskScreen(
         }
 
         item {
-            SectionEyebrowRow(
-                eyebrow = "OPEN POSITIONS",
-                meta = if (positions.isEmpty()) "none" else "${positions.size} open",
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionEyebrowRow(
+                    eyebrow = "OPEN POSITIONS",
+                    meta = if (positions.isEmpty()) "none" else "${positions.size} open",
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Button(
+                    onClick = { showOrderTicket = true },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonPalette.Ember,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    PlusIcon(color = Color.White, size = 14.dp)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("New Order", style = MtType.labelChip, fontWeight = FontWeight.Bold)
+                }
+            }
         }
 
         if (positions.isEmpty()) {
@@ -555,8 +633,43 @@ fun DeskScreen(
             }
         } else {
             items(positions, key = { it.ticket }) { pos ->
-                PositionRowCard(pos = pos, currency = snap?.account?.currency ?: "USD")
+                PositionRowCard(
+                    pos = pos,
+                    currency = snap?.account?.currency ?: "USD",
+                    onBreakEven = {
+                        ControlStore.enqueueCommand(type = "breakeven", symbol = pos.symbol, ticket = pos.ticket)
+                        onShowMessage("Break-even #${pos.ticket} queued")
+                    },
+                    onHalfClose = {
+                        val half = (pos.volume / 2.0).coerceAtLeast(0.01)
+                        ControlStore.enqueueCommand(type = "close_pos", symbol = pos.symbol, volume = half, ticket = pos.ticket)
+                        onShowMessage("50% close #${pos.ticket} queued")
+                    },
+                    onEditSlTp = { editingPos = pos },
+                    onReverse = {
+                        ControlStore.enqueueCommand(type = "reverse_pos", symbol = pos.symbol, ticket = pos.ticket)
+                        onShowMessage("Reverse #${pos.ticket} queued")
+                    },
+                    onClose = {
+                        ControlStore.enqueueCommand(type = "close_pos", symbol = pos.symbol, ticket = pos.ticket)
+                        onShowMessage("Close #${pos.ticket} queued")
+                    },
+                )
             }
+        }
+
+        item {
+            RiskGuardrailsCard(
+                guards = guards,
+                onSaveGuards = { next ->
+                    ControlStore.updateGuards(next)
+                    onShowMessage("Risk guardrails updated")
+                },
+                onQuickClose = { cmd, label ->
+                    ControlStore.enqueueCommand(type = cmd)
+                    onShowMessage("$label queued")
+                },
+            )
         }
 
         item {
@@ -641,10 +754,11 @@ private fun SectionEyebrowRow(
     eyebrow: String,
     meta: String = "",
     metaColor: Color? = null,
+    modifier: Modifier = Modifier,
 ) {
     val mt = MaterialTheme.mtColors
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1242,8 +1356,17 @@ private fun EmptyPositionsCard(online: Boolean) {
 }
 
 @Composable
-private fun PositionRowCard(pos: Position, currency: String) {
+private fun PositionRowCard(
+    pos: Position,
+    currency: String,
+    onBreakEven: () -> Unit,
+    onHalfClose: () -> Unit,
+    onEditSlTp: () -> Unit,
+    onReverse: () -> Unit,
+    onClose: () -> Unit,
+) {
     val mt = MaterialTheme.mtColors
+    var expanded by remember { mutableStateOf(false) }
     val isBuy = pos.type.equals("buy", ignoreCase = true)
     val isSell = pos.type.equals("sell", ignoreCase = true)
     val tileBg = when {
@@ -1280,85 +1403,329 @@ private fun PositionRowCard(pos: Position, currency: String) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 98.dp)
+            .clickable { expanded = !expanded }
             .semantics(mergeDescendants = true) {
                 contentDescription = accessibleSummary
             },
         shape = RoundedCornerShape(20.dp),
         color = CrimsonPalette.GlassSurface,
-        border = BorderStroke(1.dp, mt.glassBorder),
+        border = BorderStroke(1.dp, if (expanded) CrimsonPalette.Ember.copy(alpha = 0.6f) else mt.glassBorder),
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tileBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(text = arrow, fontSize = 10.sp, color = tileFg)
+                        Text(
+                            text = sideText,
+                            style = MtType.labelChip,
+                            color = tileFg,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = pos.symbol.ifBlank { "—" },
+                            style = MtType.titleLg,
+                            color = mt.ink,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.height(20.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "${fmtPlain(pos.volume)} lots",
+                                    style = MtType.labelChip.copy(fontSize = 9.5.sp),
+                                    color = mt.ink2,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "#${pos.ticket} · open ${fmtPrice(pos.openPrice)}",
+                        style = MtType.caption.copy(fontSize = 11.5.sp),
+                        color = mt.ink2,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "SL ${fmtPriceOrDash(pos.sl)}   TP ${fmtPriceOrDash(pos.tp)}",
+                        style = MtType.numericXs.copy(fontSize = 10.5.sp),
+                        color = mt.ink3,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "$pnlArrow${fmtSignedPlain(pos.profit)}",
+                        style = MtType.numericMd.copy(fontWeight = FontWeight.Medium),
+                        color = pnlColor,
+                    )
+                    Text(
+                        text = currency,
+                        style = MtType.labelEyebrow.copy(fontSize = 10.sp),
+                        color = mt.ink3,
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PositionActionPill("Break-Even", CrimsonPalette.Emerald, onBreakEven)
+                    PositionActionPill("50% Close", CrimsonPalette.Ember, onHalfClose)
+                    PositionActionPill("Edit SL/TP", mt.ink2, onEditSlTp)
+                    PositionActionPill("Reverse", CrimsonPalette.Ember, onReverse)
+                    PositionActionPill("Close", CrimsonPalette.Crimson, onClose)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PositionActionPill(
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            style = MtType.labelChip,
+            color = accent,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun RiskGuardrailsCard(
+    guards: RiskGuards,
+    onSaveGuards: (RiskGuards) -> Unit,
+    onQuickClose: (String, String) -> Unit,
+) {
+    val mt = MaterialTheme.mtColors
+    var expanded by remember { mutableStateOf(false) }
+    var dailyLossText by remember(guards.dailyLossPct) {
+        mutableStateOf(if (guards.dailyLossPct > 0.0) guards.dailyLossPct.toString() else "0")
+    }
+    var maxSpreadText by remember(guards.maxSpreadPts) {
+        mutableStateOf(guards.maxSpreadPts.toString())
+    }
+    var trailingPtsText by remember(guards.trailingPts) {
+        mutableStateOf(guards.trailingPts.toString())
+    }
+
+    GlassCard {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .clickable { expanded = !expanded },
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tileBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = arrow, fontSize = 10.sp, color = tileFg)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ShieldIcon(color = CrimsonPalette.Ember, size = 18.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
                     Text(
-                        text = sideText,
-                        style = MtType.labelChip,
-                        color = tileFg,
+                        text = "RISK GUARDRAILS & BATCH CLOSE",
+                        style = MtType.labelEyebrow,
+                        color = CrimsonPalette.Ember,
+                    )
+                    Text(
+                        text = "Daily Loss ${guards.dailyLossPct}% · Spread ${guards.maxSpreadPts} · Trail ${guards.trailingPts}",
+                        style = MtType.caption,
+                        color = mt.ink2,
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = pos.symbol.ifBlank { "—" },
-                        style = MtType.titleLg,
-                        color = mt.ink,
+            Text(
+                text = if (expanded) "Hide" else "Edit",
+                style = MtType.labelChip,
+                color = CrimsonPalette.Ember,
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(modifier = Modifier.padding(top = 12.dp)) {
+                val fieldColors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = CrimsonPalette.Ember,
+                    unfocusedBorderColor = CrimsonPalette.GlassBorder,
+                    focusedTextColor = mt.ink,
+                    unfocusedTextColor = mt.ink,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = dailyLossText,
+                        onValueChange = { dailyLossText = it },
+                        label = { Text("Daily Loss %") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.height(20.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "${fmtPlain(pos.volume)} lots",
-                                style = MtType.labelChip.copy(fontSize = 9.5.sp),
-                                color = mt.ink2,
+                    OutlinedTextField(
+                        value = maxSpreadText,
+                        onValueChange = { maxSpreadText = it },
+                        label = { Text("Max Spread") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = trailingPtsText,
+                        onValueChange = { trailingPtsText = it },
+                        label = { Text("Trail (pts)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        onSaveGuards(
+                            RiskGuards(
+                                dailyLossPct = (dailyLossText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0),
+                                maxSpreadPts = (maxSpreadText.toIntOrNull() ?: 0).coerceAtLeast(0),
+                                trailingPts = (trailingPtsText.toIntOrNull() ?: 0).coerceAtLeast(0),
+                                trailingStepPts = guards.trailingStepPts,
                             )
-                        }
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonPalette.Ember),
+                ) {
+                    Text("Save Guardrails", color = Color.White, style = MtType.buttonMd)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "BATCH CLOSE",
+                    style = MtType.labelEyebrow,
+                    color = mt.ink3,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PositionActionPill("Close Winners", CrimsonPalette.Emerald) {
+                        onQuickClose("close_winners", "Close Winners")
+                    }
+                    PositionActionPill("Close Losers", CrimsonPalette.Crimson) {
+                        onQuickClose("close_losers", "Close Losers")
+                    }
+                    PositionActionPill("Close Buys", CrimsonPalette.Ember) {
+                        onQuickClose("close_buys", "Close Buys")
+                    }
+                    PositionActionPill("Close Sells", CrimsonPalette.Ember) {
+                        onQuickClose("close_sells", "Close Sells")
                     }
                 }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "#${pos.ticket} · open ${fmtPrice(pos.openPrice)}",
-                    style = MtType.caption.copy(fontSize = 11.5.sp),
-                    color = mt.ink2,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "SL ${fmtPriceOrDash(pos.sl)}   TP ${fmtPriceOrDash(pos.tp)}",
-                    style = MtType.numericXs.copy(fontSize = 10.5.sp),
-                    color = mt.ink3,
-                )
             }
-            Column(horizontalAlignment = Alignment.End) {
+        }
+    }
+}
+
+@Composable
+private fun EditSlTpDialog(
+    pos: Position,
+    onSave: (Double, Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val mt = MaterialTheme.mtColors
+    var slText by remember { mutableStateOf(if (pos.sl > 0.0) pos.sl.toString() else "0") }
+    var tpText by remember { mutableStateOf(if (pos.tp > 0.0) pos.tp.toString() else "0") }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = CrimsonPalette.GlassElevated,
+            border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "$pnlArrow${fmtSignedPlain(pos.profit)}",
-                    style = MtType.numericMd.copy(fontWeight = FontWeight.Medium),
-                    color = pnlColor,
+                    text = "Modify #${pos.ticket} (${pos.symbol})",
+                    style = MtType.titleLg,
+                    color = mt.ink,
                 )
-                Text(
-                    text = currency,
-                    style = MtType.labelEyebrow.copy(fontSize = 10.sp),
-                    color = mt.ink3,
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = slText,
+                    onValueChange = { slText = it },
+                    label = { Text("Stop Loss (0 = remove)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = tpText,
+                    onValueChange = { tpText = it },
+                    label = { Text("Take Profit (0 = remove)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = mt.ink2)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            val sl = slText.toDoubleOrNull() ?: 0.0
+                            val tp = tpText.toDoubleOrNull() ?: 0.0
+                            onSave(sl, tp)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonPalette.Ember),
+                    ) {
+                        Text("Apply", color = Color.White)
+                    }
+                }
             }
         }
     }

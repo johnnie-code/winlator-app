@@ -160,6 +160,12 @@ private fun Mt5ControlApp() {
                 NavTab.DESK -> DeskScreen(
                     ui = ui,
                     flags = flags,
+                    onShowMessage = showMessage,
+                    modifier = contentModifier,
+                )
+                NavTab.MARKET -> MarketScreen(
+                    ui = ui,
+                    onShowMessage = showMessage,
                     modifier = contentModifier,
                 )
                 NavTab.SETUP -> SetupScreen(

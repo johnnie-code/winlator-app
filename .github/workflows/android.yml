@@ -38,17 +38,28 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;24.0.8215888" "cmake;3.22.1"
 
-      - name: Build debug APK
+      - name: Decode permanent signing keystore
+        if: ${{ secrets.CRIMSON_KEYSTORE_B64 != '' }}
+        shell: bash
+        run: |
+          echo "${{ secrets.CRIMSON_KEYSTORE_B64 }}" | base64 -d > "${{ runner.temp }}/crimsondesk.jks"
+          echo "CRIMSON_KEYSTORE_FILE=${{ runner.temp }}/crimsondesk.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed APK
+        env:
+          CRIMSON_KEYSTORE_PASS: ${{ secrets.CRIMSON_KEYSTORE_PASS }}
+          CRIMSON_KEY_ALIAS: ${{ secrets.CRIMSON_KEY_ALIAS }}
+          CRIMSON_KEY_PASS: ${{ secrets.CRIMSON_KEY_PASS }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug -PappVersionCode=${{ github.run_number }} -PappVersionName=11.3.${{ github.run_number }} --console=plain --no-daemon --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/MT5-Control-v11.3.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CrimsonDesk-v11.3.${{ github.run_number }}.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mt5-control-winlator-debug-apk
-          path: app/build/outputs/apk/debug/MT5-Control-v11.3.${{ github.run_number }}.apk
+          name: crimsondesk-apk
+          path: app/build/outputs/apk/debug/CrimsonDesk-v11.3.${{ github.run_number }}.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -57,6 +68,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v11.3.${{ github.run_number }}
-          name: MT5 Control v11.3.${{ github.run_number }}
+          name: CrimsonDesk v11.3.${{ github.run_number }}
           generate_release_notes: true
-          files: app/build/outputs/apk/debug/MT5-Control-v11.3.${{ github.run_number }}.apk
+          files: app/build/outputs/apk/debug/CrimsonDesk-v11.3.${{ github.run_number }}.apk

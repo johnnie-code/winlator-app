@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -29,6 +30,14 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
 
 data class BrokerCredentials(
+    val login: String = "",
+    val password: String = "",
+    val server: String = "",
+)
+
+data class BrokerProfile(
+    val id: String = "",
+    val name: String = "",
     val login: String = "",
     val password: String = "",
     val server: String = "",
@@ -45,6 +54,7 @@ data class RuntimeState(
     val downloadProgress: Float = 0f,
     val selectedBroker: String? = null,
     val brokerCredentials: BrokerCredentials = BrokerCredentials(),
+    val brokerProfiles: List<BrokerProfile> = emptyList(),
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
@@ -57,6 +67,7 @@ object RuntimeManager {
     private const val KEY_LOGIN = "broker_login"
     private const val KEY_PASSWORD = "broker_password"
     private const val KEY_SERVER = "broker_server"
+    private const val KEY_PROFILES = "broker_profiles_json"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(RuntimeState())
@@ -80,6 +91,7 @@ object RuntimeManager {
             val container = if (rfsOk) findDeskContainer(ContainerManager(appCtx)) else null
             val installerOk = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
             val creds = loadBrokerCredentials(appCtx)
+            val profiles = loadBrokerProfiles(appCtx)
             _state.update {
                 it.copy(
                     runtimeReady = rfsOk && container != null,
@@ -87,6 +99,7 @@ object RuntimeManager {
                     containerId = container?.id,
                     installerDownloaded = installerOk,
                     brokerCredentials = creds,
+                    brokerProfiles = profiles,
                 )
             }
         } catch (e: Exception) {
@@ -400,17 +413,14 @@ object RuntimeManager {
             """
             @echo off
             setlocal enabledelayedexpansion
-            set "MT5_DIR="
-            if exist "C:\MT5\terminal64.exe" set "MT5_DIR=C:\MT5"
-            if not defined MT5_DIR if exist "%ProgramFiles%\MetaTrader 5\terminal64.exe" set "MT5_DIR=%ProgramFiles%\MetaTrader 5"
+            call :find_mt5
             if not defined MT5_DIR (
               if exist "D:\$INSTALLER_FILENAME" (
                 echo Installing MetaTrader 5...
-                start /wait "" "D:\$INSTALLER_FILENAME" /auto /path:"C:\MT5"
+                start /wait "" "D:\$INSTALLER_FILENAME" /auto
+                call :find_mt5
               )
             )
-            if exist "C:\MT5\terminal64.exe" set "MT5_DIR=C:\MT5"
-            if not defined MT5_DIR if exist "%ProgramFiles%\MetaTrader 5\terminal64.exe" set "MT5_DIR=%ProgramFiles%\MetaTrader 5"
             if defined MT5_DIR (
               if not exist "!MT5_DIR!\MQL5\Experts" mkdir "!MT5_DIR!\MQL5\Experts"
               if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "!MT5_DIR!\MQL5\Experts\" >nul
@@ -449,9 +459,26 @@ object RuntimeManager {
                 start /wait "" "!MT5_DIR!\terminal64.exe"
               )
             ) else (
-              echo MetaTrader 5 is not installed yet. Download the installer in Setup first, or run it manually from D:\.
+              echo MetaTrader 5 is not installed yet. Download the installer in Setup first, or run it from D:\.
               start /wait "" "C:\windows\wfm.exe"
             )
+            goto :eof
+
+            :find_mt5
+            set "MT5_DIR="
+            if exist "C:\MT5\terminal64.exe" set "MT5_DIR=C:\MT5"
+            if not defined MT5_DIR if exist "%ProgramFiles%\MetaTrader 5\terminal64.exe" set "MT5_DIR=%ProgramFiles%\MetaTrader 5"
+            if not defined MT5_DIR (
+              for /d %%P in ("%ProgramFiles%\*") do (
+                if not defined MT5_DIR if exist "%%~fP\terminal64.exe" set "MT5_DIR=%%~fP"
+              )
+            )
+            if not defined MT5_DIR if defined ProgramFiles(x86) (
+              for /d %%P in ("%ProgramFiles(x86)%\*") do (
+                if not defined MT5_DIR if exist "%%~fP\terminal64.exe" set "MT5_DIR=%%~fP"
+              )
+            )
+            goto :eof
             """.trimIndent() + "\r\n",
         )
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -56,13 +60,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -101,6 +111,7 @@ fun JobsScreen(
 
     var section by remember { mutableStateOf(JobsSection.BUILD) }
     var selectedExpert by remember { mutableStateOf("MT5Control") }
+    var showCodeEditor by remember { mutableStateOf(false) }
 
     LaunchedEffect(jobsUi.experts) {
         if (jobsUi.experts.isNotEmpty() && jobsUi.experts.none { it.name == selectedExpert }) {
@@ -136,6 +147,30 @@ fun JobsScreen(
                     onShowMessage(err.message ?: "Import failed")
                 }
         }
+    }
+
+    if (showCodeEditor) {
+        val initialCode = remember(selectedExpert) {
+            JobManager.readExpertSource(context, selectedExpert)
+        }
+        Mq5CodeEditorDialog(
+            expertName = selectedExpert,
+            initialCode = initialCode,
+            onSaveAndCompile = { newCode ->
+                JobManager.saveExpertSource(context, selectedExpert, newCode)
+                    .onSuccess {
+                        showCodeEditor = false
+                        JobManager.submitCompileJob(context, selectedExpert)
+                            .onSuccess {
+                                onShowMessage("Saved & queued compile for $selectedExpert")
+                                section = JobsSection.RESULTS
+                            }
+                            .onFailure { onShowMessage(it.message ?: "Compile failed") }
+                    }
+                    .onFailure { onShowMessage("Save failed: ${it.message}") }
+            },
+            onDismiss = { showCodeEditor = false },
+        )
     }
 
     val selectedJob = jobsUi.jobs.firstOrNull { it.id == jobsUi.selectedJobId } ?: jobsUi.jobs.firstOrNull()
@@ -310,27 +345,50 @@ fun JobsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = {
-                                JobManager.submitCompileJob(context, selectedExpert)
-                                    .onSuccess {
-                                        onShowMessage("Compile queued for $selectedExpert")
-                                        section = JobsSection.RESULTS
-                                    }
-                                    .onFailure { onShowMessage(it.message ?: "Compile failed") }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CrimsonPalette.Crimson,
-                                contentColor = Color.White,
-                            ),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            BoltIcon(color = Color.White, size = 18.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("One-Tap Compile ($selectedExpert)", style = MtType.buttonMd)
+                            OutlinedButton(
+                                onClick = { showCodeEditor = true },
+                                modifier = Modifier.height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, CrimsonPalette.Ember.copy(alpha = 0.7f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = CrimsonPalette.GlassSurface,
+                                ),
+                            ) {
+                                EditCodeIcon(color = CrimsonPalette.Ember, size = 18.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Edit Code", style = MtType.buttonMd, color = CrimsonPalette.Ember)
+                            }
+                            Button(
+                                onClick = {
+                                    JobManager.submitCompileJob(context, selectedExpert)
+                                        .onSuccess {
+                                            onShowMessage("Compile queued for $selectedExpert")
+                                            section = JobsSection.RESULTS
+                                        }
+                                        .onFailure { onShowMessage(it.message ?: "Compile failed") }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CrimsonPalette.Crimson,
+                                    contentColor = Color.White,
+                                ),
+                            ) {
+                                BoltIcon(color = Color.White, size = 18.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Compile",
+                                    style = MtType.buttonMd,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -1222,5 +1280,92 @@ private fun JobQueueRow(
             style = MtType.labelChip,
             color = stateColor,
         )
+    }
+}
+
+@Composable
+private fun Mq5CodeEditorDialog(
+    expertName: String,
+    initialCode: String,
+    onSaveAndCompile: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val mt = MaterialTheme.mtColors
+    var code by remember(initialCode) { mutableStateOf(initialCode) }
+    val lineCount = remember(code) { code.count { it == '\n' } + 1 }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = CrimsonPalette.Obsidian,
+            border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "MQL5 SOURCE EDITOR",
+                            style = MtType.labelEyebrow,
+                            color = CrimsonPalette.Ember,
+                        )
+                        Text(
+                            text = "$expertName.mq5 · $lineCount lines",
+                            style = MtType.titleMd,
+                            color = mt.ink,
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = mt.ink2)
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Button(
+                        onClick = { onSaveAndCompile(code) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonPalette.Crimson),
+                    ) {
+                        Text("Save & Compile", style = MtType.labelChip, color = Color.White)
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF0B0B10),
+                    border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState())
+                            .padding(12.dp),
+                    ) {
+                        BasicTextField(
+                            value = code,
+                            onValueChange = { code = it },
+                            textStyle = TextStyle(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = CrimsonPalette.TextPrimary,
+                            ),
+                            cursorBrush = SolidColor(CrimsonPalette.Ember),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

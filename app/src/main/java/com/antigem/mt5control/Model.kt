@@ -11,6 +11,7 @@ data class EaInfo(
     val paused: Boolean = false,
     val halted: Boolean = false,
     val appliedCloseAllSeq: Long = 0L,
+    val appliedActionId: Long = 0L,
 )
 
 data class Account(
@@ -56,12 +57,69 @@ data class EaStats(
     val tradesToday: Long = 0L,
 )
 
+data class Quote(
+    val symbol: String = "",
+    val bid: Double = 0.0,
+    val ask: Double = 0.0,
+    val spread: Int = 0,
+    val digits: Int = 5,
+    val point: Double = 0.00001,
+)
+
+data class OhlcBar(
+    val t: Long = 0L,
+    val o: Double = 0.0,
+    val h: Double = 0.0,
+    val l: Double = 0.0,
+    val c: Double = 0.0,
+)
+
+data class ClosedDeal(
+    val ticket: Long = 0L,
+    val symbol: String = "",
+    val type: String = "",
+    val volume: Double = 0.0,
+    val price: Double = 0.0,
+    val profit: Double = 0.0,
+    val swap: Double = 0.0,
+    val commission: Double = 0.0,
+    val ts: Long = 0L,
+)
+
+data class TradeCommand(
+    val id: Long = 0L,
+    val type: String = "",
+    val symbol: String = "",
+    val volume: Double = 0.0,
+    val price: Double = 0.0,
+    val sl: Double = 0.0,
+    val tp: Double = 0.0,
+    val ticket: Long = 0L,
+    val comment: String = "",
+)
+
+data class RiskGuards(
+    val dailyLossPct: Double = 0.0,
+    val maxSpreadPts: Int = 0,
+    val trailingPts: Int = 0,
+    val trailingStepPts: Int = 50,
+)
+
+data class PriceAlert(
+    val symbol: String = "",
+    val targetPrice: Double = 0.0,
+    val above: Boolean = true,
+)
+
 data class Snapshot(
     val ts: Long = 0L,
     val ea: EaInfo = EaInfo(),
     val account: Account = Account(),
     val positions: List<Position> = emptyList(),
     val stats: EaStats = EaStats(),
+    val quotes: List<Quote> = emptyList(),
+    val bars: List<OhlcBar> = emptyList(),
+    val history: List<ClosedDeal> = emptyList(),
 )
 
 data class ControlFlags(
@@ -139,6 +197,7 @@ fun parseStatePayload(body: String): ParsedState {
         paused = eaObj?.optBool("paused") ?: false,
         halted = eaObj?.optBool("halted") ?: false,
         appliedCloseAllSeq = eaObj?.optLng("applied_close_all_seq", 0L) ?: 0L,
+        appliedActionId = eaObj?.optLng("applied_action_id", 0L) ?: 0L,
     )
 
     val accObj = root.optJSONObject("account")
@@ -203,8 +262,75 @@ fun parseStatePayload(body: String): ParsedState {
         tradesToday = statsObj?.optLng("trades_today", 0L) ?: 0L,
     )
 
+    val quotes = mutableListOf<Quote>()
+    val qArr = root.optJSONArray("quotes")
+    if (qArr != null) {
+        for (i in 0 until qArr.length()) {
+            val o = qArr.optJSONObject(i) ?: continue
+            val sym = o.optStr("symbol")
+            if (sym.isEmpty()) continue
+            quotes.add(
+                Quote(
+                    symbol = sym,
+                    bid = o.optDbl("bid"),
+                    ask = o.optDbl("ask"),
+                    spread = o.optLng("spread", 0L).toInt(),
+                    digits = o.optLng("digits", 5L).toInt().coerceIn(0, 10),
+                    point = o.optDbl("point", 0.00001),
+                )
+            )
+        }
+    }
+
+    val bars = mutableListOf<OhlcBar>()
+    val bArr = root.optJSONArray("bars")
+    if (bArr != null) {
+        for (i in 0 until bArr.length()) {
+            val o = bArr.optJSONObject(i) ?: continue
+            bars.add(
+                OhlcBar(
+                    t = o.optLng("t"),
+                    o = o.optDbl("o"),
+                    h = o.optDbl("h"),
+                    l = o.optDbl("l"),
+                    c = o.optDbl("c"),
+                )
+            )
+        }
+    }
+
+    val history = mutableListOf<ClosedDeal>()
+    val hArr = root.optJSONArray("history")
+    if (hArr != null) {
+        for (i in 0 until hArr.length()) {
+            val o = hArr.optJSONObject(i) ?: continue
+            history.add(
+                ClosedDeal(
+                    ticket = o.optLng("ticket"),
+                    symbol = o.optStr("symbol"),
+                    type = o.optStr("type"),
+                    volume = o.optDbl("volume"),
+                    price = o.optDbl("price"),
+                    profit = o.optDbl("profit"),
+                    swap = o.optDbl("swap"),
+                    commission = o.optDbl("commission"),
+                    ts = o.optLng("ts"),
+                )
+            )
+        }
+    }
+
     return ParsedState(
-        snapshot = Snapshot(ts = ts, ea = ea, account = account, positions = positions, stats = stats),
+        snapshot = Snapshot(
+            ts = ts,
+            ea = ea,
+            account = account,
+            positions = positions,
+            stats = stats,
+            quotes = quotes,
+            bars = bars,
+            history = history,
+        ),
         lastSignal = lastSignal,
         events = events,
     )
