@@ -3,37 +3,13 @@ setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 set "BASE=%~dp0"
 set "JOBS_DIR=%BASE%jobs"
+set "LOOP_N=0"
 
 if not exist "%BASE%config.bat" (
     echo [mt5ctl] ERROR config.bat not found next to watch.bat
     exit /b 1
 )
 call "%BASE%config.bat"
-
-if not defined MT5_DATA (
-    echo [mt5ctl] ERROR MT5_DATA is not set in config.bat
-    exit /b 1
-)
-if not exist "!MT5_DATA!\MQL5\Experts" (
-    echo [mt5ctl] ERROR MT5_DATA MQL5\Experts folder not found: !MT5_DATA!
-    exit /b 1
-)
-if not defined TERMINAL (
-    echo [mt5ctl] ERROR TERMINAL is not set in config.bat
-    exit /b 1
-)
-if not exist "!TERMINAL!" (
-    echo [mt5ctl] ERROR TERMINAL not found: !TERMINAL!
-    exit /b 1
-)
-if not defined METAEDITOR (
-    echo [mt5ctl] ERROR METAEDITOR is not set in config.bat
-    exit /b 1
-)
-if not exist "!METAEDITOR!" (
-    echo [mt5ctl] ERROR METAEDITOR not found: !METAEDITOR!
-    exit /b 1
-)
 if not defined RESTART_TERMINAL set "RESTART_TERMINAL=0"
 
 if not exist "%JOBS_DIR%" md "%JOBS_DIR%" >nul 2>&1
@@ -41,6 +17,11 @@ if not exist "%JOBS_DIR%" md "%JOBS_DIR%" >nul 2>&1
 set "HAVE_PS=0"
 powershell -NoProfile -Command "exit 0" >nul 2>&1
 if not errorlevel 1 set "HAVE_PS=1"
+
+call :resolve_paths
+if not defined MT5_DATA echo [mt5ctl] WARN MT5 data folder not detected yet - will auto-detect when MT5 creates it
+if not defined TERMINAL echo [mt5ctl] WARN TERMINAL not detected yet
+if not defined METAEDITOR echo [mt5ctl] WARN METAEDITOR not detected yet
 
 echo [mt5ctl] watcher starting in !BASE!
 echo [mt5ctl] MT5_DATA=!MT5_DATA!
@@ -50,6 +31,13 @@ echo [mt5ctl] RESTART_TERMINAL=!RESTART_TERMINAL!
 echo [mt5ctl] waiting for jobs in !JOBS_DIR!
 
 :main_loop
+rem Live account switch request written by the Android app when the user
+rem activates a saved account. Consume it before scanning for jobs.
+if exist "%BASE%switch_account.req" (
+    move /y "%BASE%switch_account.req" "%BASE%switch_account.last" >nul 2>&1
+    if exist "%BASE%switch_account.req" del /f /q "%BASE%switch_account.req" >nul 2>&1
+    call :handle_switch_account
+)
 set "JOB="
 for /f "delims=" %%D in ('dir /b /ad /on "%JOBS_DIR%\job_*" 2^>nul') do (
     if not defined JOB (
@@ -61,6 +49,11 @@ for /f "delims=" %%D in ('dir /b /ad /on "%JOBS_DIR%\job_*" 2^>nul') do (
     )
 )
 if defined JOB goto :job_found
+set /a LOOP_N+=1
+if !LOOP_N! GEQ 4 (
+    set "LOOP_N=0"
+    call :periodic_sync
+)
 goto :sleep
 
 :job_found
@@ -101,6 +94,10 @@ set "JOB_CLOG="
 set "COMPILE_OK=0"
 set "COMPILE_MSG="
 set "COMPILE_EXIT="
+set "FOUND_EX5="
+set "EX5_COPIED=0"
+set "PREV_EX5="
+set "COMPILE_ERRORS="
 
 call :parse_request "!JOBDIR!\request.done"
 
@@ -180,11 +177,11 @@ call :write_status running compile "compile running" "" "" ""
 call :compile_expert
 if "!COMPILE_OK!"=="1" goto :handle_compile_ok
 echo [mt5ctl] compile failed !REQ_EXPERT!: !COMPILE_MSG!
-call :write_status error compile "!COMPILE_MSG!" "!COMPILE_EXIT!" "" "!JOB_CLOG!"
+call :write_status error compile "!COMPILE_MSG!" "!COMPILE_EXIT!" "" "!JOB_CLOG!" "!FOUND_EX5!"
 exit /b 0
 :handle_compile_ok
 echo [mt5ctl] compile ok !REQ_EXPERT!: !COMPILE_MSG!
-call :write_status done compile "!COMPILE_MSG!" "!COMPILE_EXIT!" "" "!JOB_CLOG!"
+call :write_status done compile "!COMPILE_MSG!" "!COMPILE_EXIT!" "" "!JOB_CLOG!" "!FOUND_EX5!"
 exit /b 0
 
 rem ------------------------------------------------------------
@@ -197,7 +194,7 @@ call :write_status running compile "compile running" "" "" ""
 call :compile_expert
 if "!COMPILE_OK!"=="1" goto :bt_compile_ok
 echo [mt5ctl] compile failed !REQ_EXPERT!: !COMPILE_MSG!
-call :write_status error compile "!COMPILE_MSG!" "!COMPILE_EXIT!" "" "!JOB_CLOG!"
+call :write_status error compile "!COMPILE_MSG!" "!COMPILE_EXIT!" "" "!JOB_CLOG!" "!FOUND_EX5!"
 exit /b 0
 :bt_compile_ok
 echo [mt5ctl] compile ok !REQ_EXPERT!: !COMPILE_MSG!
@@ -255,7 +252,7 @@ exit /b 0
 :bt_ini_done
 echo [mt5ctl] starting backtest !JOB! !REQ_EXPERT! !REQ_SYMBOL! !REQ_PERIOD!
 call :write_status running tester "backtest running" "" "" "!JOB_CLOG!"
-start "" /wait "%TERMINAL%" /config:"%JOBDIR_FULL%tester.ini"
+start "" /wait "!TERMINAL!" /config:"%JOBDIR_FULL%tester.ini"
 set "TEC=%ERRORLEVEL%"
 
 if exist "%JOBDIR%\report.html" goto :bt_report_ok
@@ -268,9 +265,36 @@ echo [mt5ctl] backtest complete !JOB!
 call :write_status done finishing "backtest complete" "!TEC!" "report.html" "!JOB_CLOG!"
 
 :bt_restart
-if /i "!RESTART_TERMINAL!"=="1" (
+if /i "!RESTART_TERMINAL!"=="1" if defined TERMINAL (
     echo [mt5ctl] restarting terminal
-    start "" "%TERMINAL%"
+    call :start_terminal_normal
+)
+exit /b 0
+
+rem ------------------------------------------------------------
+rem Live account switch: app rewrote mt5ctl\startup.ini (and saved
+rem credentials in prefs), so restart terminal with /config:startup.ini.
+:handle_switch_account
+echo [mt5ctl] account switch requested - restarting terminal with active account
+call :resolve_paths
+if not defined TERMINAL (
+    echo [mt5ctl] WARN cannot switch account: terminal64.exe not found
+    exit /b 0
+)
+taskkill /IM terminal64.exe /F >nul 2>&1
+ping -n 3 127.0.0.1 >nul
+call :start_terminal_normal
+ping -n 2 127.0.0.1 >nul
+exit /b 0
+
+rem Start terminal in the background using startup.ini when present so the
+rem selected broker account auto-logs in. Used after switch/backtest.
+:start_terminal_normal
+if not defined TERMINAL exit /b 0
+if exist "%BASE%startup.ini" (
+    start "" "!TERMINAL!" /config:"%BASE%startup.ini"
+) else (
+    start "" "!TERMINAL!"
 )
 exit /b 0
 
@@ -297,7 +321,7 @@ if not exist "%JOBDIR%\attach.ini" (
     call :write_status error attach "cannot write attach.ini" "" "" ""
     exit /b 0
 )
-start "" "%TERMINAL%" /config:"%JOBDIR_FULL%attach.ini"
+start "" "!TERMINAL!" /config:"%JOBDIR_FULL%attach.ini"
 call :write_status done finishing "attached !REQ_EXPERT! on !REQ_SYMBOL! !REQ_PERIOD!" "0" "" ""
 exit /b 0
 
@@ -346,68 +370,361 @@ rem ------------------------------------------------------------
 set "COMPILE_OK=0"
 set "COMPILE_MSG="
 set "COMPILE_EXIT="
+set "FOUND_EX5="
+set "EX5_COPIED=0"
+set "PREV_EX5="
+set "COMPILE_ERRORS="
 if not exist "%JOBDIR%\source.mq5" (
     set "COMPILE_MSG=source.mq5 missing"
     exit /b 0
 )
-set "EXPERT_MQ5=%MT5_DATA%\MQL5\Experts\!REQ_EXPERT!.mq5"
-set "EXPERT_EX5=%MT5_DATA%\MQL5\Experts\!REQ_EXPERT!.ex5"
-copy /y "%JOBDIR%\source.mq5" "%EXPERT_MQ5%" >nul
-if errorlevel 1 (
-    set "COMPILE_MSG=copy source failed"
+
+rem Make sure paths are resolved and give MT5 a short window to create
+rem its AppData data folder on the very first launch.
+call :resolve_paths
+if defined MT5_DATA goto :ce_have_data
+set "WAIT_D=0"
+:ce_wait_data
+call :detect_data
+if defined MT5_DATA goto :ce_have_data
+set /a WAIT_D+=1
+if !WAIT_D! GEQ 10 goto :ce_have_data
+ping -n 2 127.0.0.1 >nul
+goto :ce_wait_data
+:ce_have_data
+if not defined MT5_DATA (
+    set "COMPILE_MSG=MT5 data folder (MQL5\Experts) not found - open MT5 once or check config.bat"
     exit /b 0
 )
-del /f /q "%EXPERT_EX5%" >nul 2>&1
+if not defined METAEDITOR (
+    set "COMPILE_MSG=metaeditor64.exe not found"
+    exit /b 0
+)
+if not exist "!METAEDITOR!" (
+    set "COMPILE_MSG=metaeditor64.exe missing: !METAEDITOR!"
+    exit /b 0
+)
+if not exist "!MT5_DATA!\MQL5\Experts" mkdir "!MT5_DATA!\MQL5\Experts" >nul 2>&1
+if not exist "!MT5_DATA!\MQL5\Experts" (
+    set "COMPILE_MSG=cannot create !MT5_DATA!\MQL5\Experts"
+    exit /b 0
+)
+
+set "EXPERT_MQ5=!MT5_DATA!\MQL5\Experts\!REQ_EXPERT!.mq5"
+set "EXPERT_EX5=!MT5_DATA!\MQL5\Experts\!REQ_EXPERT!.ex5"
+
+rem Mirror the source into every known Experts folder so MT5 sees it.
+call :copy_to_all_experts "%JOBDIR%\source.mq5" "!REQ_EXPERT!.mq5"
+if not exist "!EXPERT_MQ5!" copy /y "%JOBDIR%\source.mq5" "!EXPERT_MQ5!" >nul 2>&1
+if not exist "!EXPERT_MQ5!" (
+    set "COMPILE_MSG=could not write source to !EXPERT_MQ5!"
+    exit /b 0
+)
+
 del /f /q "%JOBDIR%\compile_raw.log" >nul 2>&1
 del /f /q "%JOBDIR%\compile.log" >nul 2>&1
 
-echo [mt5ctl] compiling !REQ_EXPERT! ...
-start "" /wait "%METAEDITOR%" /compile:"%EXPERT_MQ5%" /log:"%JOBDIR_FULL%compile_raw.log"
-set "EC=%ERRORLEVEL%"
+rem Keep a backup of any previous .ex5, then remove all old copies of this
+rem expert so a freshly produced file can be identified unambiguously.
+set "PREV_EX5="
+if exist "!EXPERT_EX5!" (
+    copy /y "!EXPERT_EX5!" "%JOBDIR%\previous.ex5" >nul 2>&1
+    if exist "%JOBDIR%\previous.ex5" set "PREV_EX5=%JOBDIR%\previous.ex5"
+)
+call :remove_ex5_all "!REQ_EXPERT!.ex5"
+
+echo [mt5ctl] compiling !REQ_EXPERT! with !METAEDITOR! ...
+start "" /wait "!METAEDITOR!" /compile:"!EXPERT_MQ5!" /log:"%JOBDIR_FULL%compile_raw.log"
+set "EC=!ERRORLEVEL!"
 set "COMPILE_EXIT=!EC!"
+call :wait_compile "!EXPERT_EX5!" "%JOBDIR%\compile_raw.log"
+ping -n 2 127.0.0.1 >nul
 
 set "JOB_CLOG="
 if exist "%JOBDIR%\compile_raw.log" (
     copy /y "%JOBDIR%\compile_raw.log" "%JOBDIR%\compile.log" >nul 2>&1
     if exist "%JOBDIR%\compile.log" set "JOB_CLOG=compile.log"
 )
+if exist "%JOBDIR%\compile_raw.log" call :count_log_errors "%JOBDIR%\compile_raw.log"
 
-set "ERRCOUNT="
-if not "!HAVE_PS!"=="1" goto :compile_after_errcount
-if not exist "%JOBDIR%\compile_raw.log" goto :compile_after_errcount
-set "MT5_RAW_LOG=%JOBDIR%\compile_raw.log"
-for /f "usebackq delims=" %%c in (`powershell -NoProfile -Command "$t=[IO.File]::ReadAllText($env:MT5_RAW_LOG); if($t -match '([0-9]+) error'){ $Matches[1] }" 2^>nul`) do set "ERRCOUNT=%%c"
-:compile_after_errcount
+rem Look for the new .ex5 in the expected folder first, then anywhere
+rem under MT5_DATA / MT5_DIR / MetaQuotes terminal folders / D:\mt5ctl.
+set "FOUND_EX5="
+call :find_ex5 "!REQ_EXPERT!.ex5" "!EXPERT_EX5!"
+if not defined FOUND_EX5 goto :compile_failed_noex5
 
-if not "!EC!"=="0" goto :compile_failed
-if defined ERRCOUNT if not "!ERRCOUNT!"=="0" goto :compile_failed
-if not exist "%EXPERT_EX5%" goto :compile_failed_noex5
+rem Copy the freshly compiled .ex5 into every Experts folder.
+rem A fresh .ex5 plus compiler-reported errors is not a good build.
+if defined COMPILE_ERRORS if not "!COMPILE_ERRORS!"=="0" goto :compile_failed_errors
+
+set "EX5_COPIED=0"
+call :copy_to_all_experts "!FOUND_EX5!" "!REQ_EXPERT!.ex5"
+set "EX5_COPIED=!COPY_MIRROR_N!"
+if not exist "!EXPERT_EX5!" copy /y "!FOUND_EX5!" "!EXPERT_EX5!" >nul 2>&1
+if not exist "!EXPERT_EX5!" goto :compile_failed_noex5
+for %%F in ("!EXPERT_EX5!") do set "EX5_SIZE=%%~zF"
+if not defined EX5_SIZE set "EX5_SIZE=0"
+if "!EX5_SIZE!"=="0" goto :compile_failed_noex5
+if "!EX5_COPIED!"=="0" set "EX5_COPIED=1"
+if not "!FOUND_EX5!"=="!EXPERT_EX5!" (
+    echo [mt5ctl] located ex5 at !FOUND_EX5! and copied to !EXPERT_EX5!
+)
+
 set "COMPILE_OK=1"
-set "COMPILE_MSG=compile ok exit=!EC!"
-if defined ERRCOUNT set "COMPILE_MSG=compile ok errors=!ERRCOUNT!"
+set "COMPILE_MSG=compile ok exit=!EC! ex5=!EXPERT_EX5! copies=!EX5_COPIED!"
+if defined COMPILE_ERRORS set "COMPILE_MSG=!COMPILE_MSG! errors=!COMPILE_ERRORS!"
 exit /b 0
 
 :compile_failed_noex5
-set "COMPILE_MSG=compile failed exit=!EC! no ex5"
+if defined PREV_EX5 (
+    echo [mt5ctl] WARN compile produced no new ex5; restoring previous ex5
+    call :copy_to_all_experts "!PREV_EX5!" "!REQ_EXPERT!.ex5"
+    if defined COMPILE_ERRORS (
+        set "COMPILE_MSG=compile failed exit=!EC! errors=!COMPILE_ERRORS! no new ex5 (previous restored)"
+    ) else (
+        set "COMPILE_MSG=compile failed exit=!EC! no new ex5 found (previous restored)"
+    )
+    if exist "!EXPERT_EX5!" (
+        set "FOUND_EX5=!EXPERT_EX5!"
+    ) else (
+        set "FOUND_EX5=!PREV_EX5!"
+    )
+) else (
+    if defined COMPILE_ERRORS (
+        set "COMPILE_MSG=compile failed exit=!EC! errors=!COMPILE_ERRORS! no ex5 produced"
+    ) else (
+        set "COMPILE_MSG=compile failed exit=!EC! no ex5 produced"
+    )
+)
 exit /b 0
 
-:compile_failed
-if defined ERRCOUNT (
-    set "COMPILE_MSG=compile failed exit=!EC! errors=!ERRCOUNT!"
+:compile_failed_errors
+set "COMPILE_OK=0"
+if defined PREV_EX5 (
+    echo [mt5ctl] WARN compile reported errors; restoring previous ex5
+    call :copy_to_all_experts "!PREV_EX5!" "!REQ_EXPERT!.ex5"
+    if exist "!EXPERT_EX5!" set "FOUND_EX5=!EXPERT_EX5!"
 ) else (
-    set "COMPILE_MSG=compile failed exit=!EC!"
+    call :remove_ex5_all "!REQ_EXPERT!.ex5"
+    set "FOUND_EX5="
+)
+set "COMPILE_MSG=compile failed exit=!EC! errors=!COMPILE_ERRORS! compiler reported errors"
+exit /b 0
+
+rem ------------------------------------------------------------
+rem Wait for MetaEditor to finish / produce the expected .ex5.
+rem %1 = expected ex5 path, %2 = compile log path
+:wait_compile
+set "WC_N=0"
+:wait_compile_loop
+if exist "%~1" goto :wait_compile_done
+set /a WC_N+=1
+if !WC_N! GEQ 30 goto :wait_compile_done
+set "WC_RUN=0"
+tasklist /FI "IMAGENAME eq metaeditor64.exe" 2>nul | find /I "metaeditor64.exe" >nul && set "WC_RUN=1"
+if "!WC_RUN!"=="0" if exist "%~2" goto :wait_compile_done
+ping -n 2 127.0.0.1 >nul
+goto :wait_compile_loop
+:wait_compile_done
+exit /b 0
+
+rem ------------------------------------------------------------
+rem %1 = raw log path; sets COMPILE_ERRORS when PS is available
+:count_log_errors
+set "COMPILE_ERRORS="
+if not "!HAVE_PS!"=="1" exit /b 0
+if not exist "%~1" exit /b 0
+set "MT5_RAW_LOG=%~1"
+for /f "usebackq delims=" %%c in (`powershell -NoProfile -Command "$p=$env:MT5_RAW_LOG; if(-not (Test-Path -LiteralPath $p)){ exit 0 }; $b=[IO.File]::ReadAllBytes($p); $t=''; if($b.Length -ge 2 -and $b[0] -eq 255 -and $b[1] -eq 254){ $t=[Text.Encoding]::Unicode.GetString($b,2,$b.Length-2) } elseif($b.Length -ge 2 -and $b[0] -eq 254 -and $b[1] -eq 255){ $t=[Text.Encoding]::BigEndianUnicode.GetString($b,2,$b.Length-2) } else { $t=[Text.Encoding]::UTF8.GetString($b); if($t.IndexOf([char]0) -ge 0){ $t=[Text.Encoding]::Unicode.GetString($b) } }; if($t -match 'Result:\s*([0-9]+)\s+error'){ $Matches[1] } elseif($t -match '([0-9]+)\s+error'){ $Matches[1] } else { '0' }" 2^>nul`) do set "COMPILE_ERRORS=%%c"
+exit /b 0
+
+rem ------------------------------------------------------------
+rem Locate the expected .ex5; fall back to recursive search.
+rem %1 = file name, %2 = expected full path
+:find_ex5
+set "FOUND_EX5="
+if exist "%~2" set "FOUND_EX5=%~2"
+if defined FOUND_EX5 exit /b 0
+if exist "%JOBDIR%\%~1" set "FOUND_EX5=%JOBDIR%\%~1"
+if defined FOUND_EX5 exit /b 0
+if exist "%BASE%%~1" set "FOUND_EX5=%BASE%%~1"
+if defined FOUND_EX5 exit /b 0
+if defined MT5_DIR if exist "!MT5_DIR!\%~1" set "FOUND_EX5=!MT5_DIR!\%~1"
+if defined FOUND_EX5 exit /b 0
+if defined MT5_DIR if exist "!MT5_DIR!\MQL5\Experts\%~1" set "FOUND_EX5=!MT5_DIR!\MQL5\Experts\%~1"
+if defined FOUND_EX5 exit /b 0
+if defined MT5_DATA (
+    for /f "delims=" %%F in ('dir /b /s /a-d "!MT5_DATA!\%~1" 2^>nul') do if not defined FOUND_EX5 set "FOUND_EX5=%%~fF"
+)
+if defined FOUND_EX5 exit /b 0
+if defined MT5_DIR (
+    for /f "delims=" %%F in ('dir /b /s /a-d "!MT5_DIR!\%~1" 2^>nul') do if not defined FOUND_EX5 set "FOUND_EX5=%%~fF"
+)
+if defined FOUND_EX5 exit /b 0
+if defined APPDATA (
+    for /f "delims=" %%F in ('dir /b /s /a-d "!APPDATA!\MetaQuotes\Terminal\%~1" 2^>nul') do if not defined FOUND_EX5 set "FOUND_EX5=%%~fF"
+)
+if defined FOUND_EX5 exit /b 0
+for /d %%U in ("C:\users\*") do (
+    if not defined FOUND_EX5 if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+        for /f "delims=" %%F in ('dir /b /s /a-d "%%~fU\AppData\Roaming\MetaQuotes\Terminal\%~1" 2^>nul') do if not defined FOUND_EX5 set "FOUND_EX5=%%~fF"
+    )
+)
+exit /b 0
+
+rem ------------------------------------------------------------
+rem Apply a path-detection repair when config values are missing/stale.
+:resolve_paths
+if defined MT5_DATA (
+    call :validate_data_dir "!MT5_DATA!"
+    if errorlevel 1 set "MT5_DATA="
+)
+if not defined MT5_DATA call :detect_data
+if defined TERMINAL if not exist "!TERMINAL!" (
+    set "TERMINAL="
+    set "MT5_DIR="
+)
+if not defined TERMINAL call :find_terminal
+if defined TERMINAL (
+    for %%F in ("!TERMINAL!") do set "MT5_DIR=%%~dpF"
+    if "!MT5_DIR:~-1!"=="\" set "MT5_DIR=!MT5_DIR:~0,-1!"
+)
+if defined METAEDITOR if not exist "!METAEDITOR!" set "METAEDITOR="
+if not defined METAEDITOR call :find_metaeditor
+goto :eof
+
+:validate_data_dir
+if not exist "%~1\MQL5" exit /b 1
+if not exist "%~1\MQL5\Experts" mkdir "%~1\MQL5\Experts" >nul 2>&1
+if not exist "%~1\MQL5\Experts" exit /b 1
+exit /b 0
+
+:detect_data
+set "MT5_DATA="
+set "MT5_HAS_ORIGIN=0"
+if defined APPDATA (
+    for /d %%T in ("!APPDATA!\MetaQuotes\Terminal\*") do call :consider_data "%%~fT"
+)
+for /d %%U in ("C:\users\*") do (
+    if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+        for /d %%T in ("%%~fU\AppData\Roaming\MetaQuotes\Terminal\*") do call :consider_data "%%~fT"
+    )
+)
+if not defined MT5_DATA if defined MT5_DIR (
+    if exist "!MT5_DIR!\MQL5\Experts" set "MT5_DATA=!MT5_DIR!"
+)
+goto :eof
+
+:consider_data
+if not exist "%~1\MQL5" goto :eof
+if not exist "%~1\MQL5\Experts" mkdir "%~1\MQL5\Experts" >nul 2>&1
+if not exist "%~1\MQL5\Experts" goto :eof
+if not exist "%~1\origin.txt" (
+    if not defined MT5_DATA set "MT5_DATA=%~1"
+    goto :eof
+)
+if "!MT5_HAS_ORIGIN!"=="1" goto :eof
+set "MT5_DATA=%~1"
+set "MT5_HAS_ORIGIN=1"
+goto :eof
+
+rem ------------------------------------------------------------
+:find_terminal
+set "TERMINAL="
+if exist "C:\MT5\terminal64.exe" set "TERMINAL=C:\MT5\terminal64.exe"
+if not defined TERMINAL if exist "%ProgramFiles%\MetaTrader 5\terminal64.exe" set "TERMINAL=%ProgramFiles%\MetaTrader 5\terminal64.exe"
+if not defined TERMINAL if exist "C:\Program Files\MetaTrader 5\terminal64.exe" set "TERMINAL=C:\Program Files\MetaTrader 5\terminal64.exe"
+if not defined TERMINAL if exist "C:\Program Files (x86)\MetaTrader 5\terminal64.exe" set "TERMINAL=C:\Program Files (x86)\MetaTrader 5\terminal64.exe"
+if defined TERMINAL goto :eof
+for /d %%P in ("%ProgramFiles%\*") do if not defined TERMINAL if exist "%%~fP\terminal64.exe" set "TERMINAL=%%~fP\terminal64.exe"
+for /d %%P in ("C:\Program Files\*") do if not defined TERMINAL if exist "%%~fP\terminal64.exe" set "TERMINAL=%%~fP\terminal64.exe"
+for /d %%P in ("C:\Program Files (x86)\*") do if not defined TERMINAL if exist "%%~fP\terminal64.exe" set "TERMINAL=%%~fP\terminal64.exe"
+goto :eof
+
+:find_metaeditor
+set "METAEDITOR="
+if defined TERMINAL (
+    for %%F in ("!TERMINAL!") do set "T_DIR=%%~dpF"
+    if "!T_DIR:~-1!"=="\" set "T_DIR=!T_DIR:~0,-1!"
+    if exist "!T_DIR!\metaeditor64.exe" set "METAEDITOR=!T_DIR!\metaeditor64.exe"
+)
+if defined METAEDITOR goto :eof
+if exist "C:\MT5\metaeditor64.exe" set "METAEDITOR=C:\MT5\metaeditor64.exe"
+if not defined METAEDITOR if exist "%ProgramFiles%\MetaTrader 5\metaeditor64.exe" set "METAEDITOR=%ProgramFiles%\MetaTrader 5\metaeditor64.exe"
+if not defined METAEDITOR if exist "C:\Program Files\MetaTrader 5\metaeditor64.exe" set "METAEDITOR=C:\Program Files\MetaTrader 5\metaeditor64.exe"
+if not defined METAEDITOR if exist "C:\Program Files (x86)\MetaTrader 5\metaeditor64.exe" set "METAEDITOR=C:\Program Files (x86)\MetaTrader 5\metaeditor64.exe"
+if defined METAEDITOR goto :eof
+for /d %%P in ("%ProgramFiles%\*") do if not defined METAEDITOR if exist "%%~fP\metaeditor64.exe" set "METAEDITOR=%%~fP\metaeditor64.exe"
+for /d %%P in ("C:\Program Files\*") do if not defined METAEDITOR if exist "%%~fP\metaeditor64.exe" set "METAEDITOR=%%~fP\metaeditor64.exe"
+for /d %%P in ("C:\Program Files (x86)\*") do if not defined METAEDITOR if exist "%%~fP\metaeditor64.exe" set "METAEDITOR=%%~fP\metaeditor64.exe"
+goto :eof
+
+rem ------------------------------------------------------------
+:periodic_sync
+if not defined MT5_DATA call :resolve_paths
+if defined MT5_DATA (
+    if not exist "!MT5_DATA!\MQL5\Experts" call :resolve_paths
+)
+if exist "%BASE%MT5Control.mq5" call :copy_to_all_experts "%BASE%MT5Control.mq5" "MT5Control.mq5"
+if exist "%BASE%MT5Control.ex5" call :copy_to_all_experts "%BASE%MT5Control.ex5" "MT5Control.ex5"
+exit /b 0
+
+rem %1 = source file, %2 = destination file name
+:copy_to_all_experts
+set "CTA_SRC=%~1"
+set "CTA_NAME=%~2"
+if not exist "%CTA_SRC%" exit /b 0
+set "COPY_MIRROR_N=0"
+if defined MT5_DATA call :copy_experts_one "!MT5_DATA!" "!CTA_SRC!" "!CTA_NAME!"
+if defined MT5_DIR call :copy_experts_one "!MT5_DIR!" "!CTA_SRC!" "!CTA_NAME!"
+if defined APPDATA (
+    for /d %%T in ("!APPDATA!\MetaQuotes\Terminal\*") do call :copy_experts_one "%%~fT" "!CTA_SRC!" "!CTA_NAME!"
+)
+for /d %%U in ("C:\users\*") do (
+    if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+        for /d %%T in ("%%~fU\AppData\Roaming\MetaQuotes\Terminal\*") do call :copy_experts_one "%%~fT" "!CTA_SRC!" "!CTA_NAME!"
+    )
+)
+exit /b 0
+
+:copy_experts_one
+rem %1 = data/install root, %2 = source, %3 = destination name
+if "%~1"=="" exit /b 0
+if not exist "%~1\MQL5" exit /b 0
+if not exist "%~1\MQL5\Experts" mkdir "%~1\MQL5\Experts" >nul 2>&1
+if not exist "%~1\MQL5\Experts" exit /b 0
+if /i "%~1\MQL5\Experts\%~3"=="%~2" exit /b 0
+copy /y "%~2" "%~1\MQL5\Experts\%~3" >nul 2>&1
+if not errorlevel 1 set /a COPY_MIRROR_N+=1
+exit /b 0
+
+rem %1 = ex5 file name (e.g. MyEA.ex5) to delete from all known Experts dirs
+:remove_ex5_all
+set "RX_NAME=%~1"
+del /f /q "%BASE%%RX_NAME%" >nul 2>&1
+if defined MT5_DATA del /f /q "!MT5_DATA!\MQL5\Experts\!RX_NAME!" >nul 2>&1
+if defined MT5_DIR del /f /q "!MT5_DIR!\MQL5\Experts\!RX_NAME!" >nul 2>&1
+if defined MT5_DIR del /f /q "!MT5_DIR!\!RX_NAME!" >nul 2>&1
+if defined APPDATA (
+    for /d %%T in ("!APPDATA!\MetaQuotes\Terminal\*") do del /f /q "%%~fT\MQL5\Experts\!RX_NAME!" >nul 2>&1
+)
+for /d %%U in ("C:\users\*") do (
+    if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+        for /d %%T in ("%%~fU\AppData\Roaming\MetaQuotes\Terminal\*") do del /f /q "%%~fT\MQL5\Experts\!RX_NAME!" >nul 2>&1
+    )
 )
 exit /b 0
 
 rem ------------------------------------------------------------
 :write_status
-rem %1=state %2=stage %3=message %4=exit_code %5=report %6=compile_log
+rem %1=state %2=stage %3=message %4=exit_code %5=report %6=compile_log %7=ex5_path
 set "ST_STATE=%~1"
 set "ST_STAGE=%~2"
 set "ST_MSG=%~3"
 set "ST_EXIT=%~4"
 set "ST_REPORT=%~5"
 set "ST_CLOG=%~6"
+set "ST_EX5=%~7"
 call :get_now
 > "%JOBDIR%\status.tmp" (
     echo(state=!ST_STATE!
@@ -417,6 +734,7 @@ call :get_now
     echo(updated_at=!NOW!
     if defined ST_REPORT echo(report=!ST_REPORT!
     if defined ST_CLOG echo(compile_log=!ST_CLOG!
+    if defined ST_EX5 echo(ex5_path=!ST_EX5!
 )
 move /y "%JOBDIR%\status.tmp" "%JOBDIR%\status.txt" >nul 2>&1
 exit /b 0

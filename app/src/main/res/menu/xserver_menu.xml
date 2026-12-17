@@ -12,7 +12,8 @@
         <item android:icon="@drawable/icon_pip_mode" android:id="@+id/menu_item_pip_mode" android:title="@string/pip_mode" />
         <item android:icon="@drawable/icon_debug" android:id="@+id/menu_item_logs" android:title="@string/logs" />
         <item android:icon="@drawable/icon_help" android:id="@+id/menu_item_touchpad_help" android:title="@string/touchpad_help" />
-        <item android:icon="@drawable/icon_pip_mode" android:id="@+id/menu_item_mt5_desk" android:title="Return to MT5 Desk" />
+        <item android:icon="@drawable/icon_pip_mode" android:id="@+id/menu_item_mt5_desk" android:title="@string/back_to_app_keep_running" />
+        <item android:id="@+id/menu_item_paste_clipboard" android:title="@string/paste_clipboard_to_pc" />
         <item android:icon="@drawable/icon_exit" android:id="@+id/menu_item_exit" android:title="@string/exit" />
     </group>
 </menu>

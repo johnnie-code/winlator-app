@@ -1,23 +1,31 @@
 @echo off
 rem ============================================================
 rem MT5 Control v2 - Winlator watcher settings
-rem Edit the paths below, then save this file (keep it ASCII).
-rem Do not add a trailing backslash and do not put quotes
-rem inside the value. Avoid ! in paths (cmd delayed expansion).
+rem Keep this file ASCII. Do not add a trailing backslash and do
+rem not put quotes inside the values. Avoid ! in paths because
+rem cmd delayed expansion is enabled in watch.bat.
+rem
+rem AUTO-DETECTION (recommended):
+rem Leave MT5_DATA empty and watch.bat will scan
+rem   %APPDATA%\MetaQuotes\Terminal\*
+rem   C:\users\*\AppData\Roaming\MetaQuotes\Terminal\*
+rem for a folder containing MQL5\Experts (preferring one with
+rem origin.txt). MT5_DATA, TERMINAL and METAEDITOR are also
+rem rewritten automatically by start_mt5.bat before the watcher
+rem starts. The placeholders below are only used when you launch
+rem watch.bat manually; watch.bat still auto-detects them if the
+rem configured paths do not exist.
 rem ============================================================
 
 rem Terminal data folder (the folder that contains MQL5\Experts).
-rem In MT5: File -> Open Data Folder.
-rem Typical Wine / Winlator path:
-rem   C:\users\xuser\AppData\Roaming\MetaQuotes\Terminal\0123456789ABCDEF0123456789ABCDEF
-rem Replace REPLACE_WITH_TERMINAL_ID with the real folder name.
-set "MT5_DATA=C:\users\xuser\AppData\Roaming\MetaQuotes\Terminal\REPLACE_WITH_TERMINAL_ID"
+rem Leave empty to auto-detect. You can pin it here if needed.
+set "MT5_DATA="
 
-rem Full path to terminal64.exe (usually in the MT5 install folder).
-set "TERMINAL=C:\Program Files\MetaTrader 5\terminal64.exe"
+rem Full path to terminal64.exe (leave empty to auto-detect).
+set "TERMINAL="
 
-rem Full path to metaeditor64.exe (usually next to terminal64.exe).
-set "METAEDITOR=C:\Program Files\MetaTrader 5\metaeditor64.exe"
+rem Full path to metaeditor64.exe (leave empty to auto-detect).
+set "METAEDITOR="
 
 rem 1 = reopen the normal terminal after each backtest, 0 = leave it closed.
 set "RESTART_TERMINAL=1"

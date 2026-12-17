@@ -68,6 +68,7 @@ data class Mt5Job(
     val compileLogLines: List<String> = emptyList(),
     val compileErrors: List<String> = emptyList(),
     val compileWarnings: List<String> = emptyList(),
+    val ex5Path: String = "",
     val report: BacktestReport? = null,
 )
 
@@ -378,9 +379,27 @@ object JobManager {
                 else -> JobState.QUEUED
             }
             val logFile = File(dir, "compile.log")
-            val logLines = if (logFile.isFile) readTextSmart(logFile).lines().filter { it.isNotBlank() } else emptyList()
-            val errors = logLines.filter { it.contains("error", ignoreCase = true) && !it.contains("0 error", ignoreCase = true) }
-            val warnings = logLines.filter { it.contains("warning", ignoreCase = true) && !it.contains("0 warning", ignoreCase = true) }
+            val logLines = if (logFile.isFile) {
+                readTextSmart(logFile)
+                    .replace("\u0000", "")
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+            } else {
+                emptyList()
+            }
+            val errors = logLines.filter {
+                Regex("""\b[1-9][0-9]*\s+error""", RegexOption.IGNORE_CASE).containsMatchIn(it) ||
+                    (it.contains("error", ignoreCase = true) &&
+                        !Regex("""\b0\s+errors?\b""", RegexOption.IGNORE_CASE).containsMatchIn(it) &&
+                        !it.contains("errorlevel", ignoreCase = true))
+            }
+            val warnings = logLines.filter {
+                Regex("""\b[1-9][0-9]*\s+warning""", RegexOption.IGNORE_CASE).containsMatchIn(it) ||
+                    (it.contains("warning", ignoreCase = true) &&
+                        !Regex("""\b0\s+warnings?\b""", RegexOption.IGNORE_CASE).containsMatchIn(it))
+            }
+            val ex5Path = statusMap["ex5_path"].orEmpty()
 
             val reportFile = File(dir, "report.html")
             val report = if (state == JobState.DONE && reportFile.isFile) {
@@ -405,6 +424,7 @@ object JobManager {
                 compileLogLines = logLines,
                 compileErrors = errors,
                 compileWarnings = warnings,
+                ex5Path = ex5Path,
                 report = report,
             )
         }
@@ -612,13 +632,24 @@ object JobManager {
 
     private fun copyToRuntimeExpertsDirs(context: Context, source: File, fileName: String) {
         try {
-            val containerRoot = File(context.filesDir, "imagefs/home/xuser/.wine/drive_c")
-            if (!containerRoot.isDirectory) return
-            containerRoot.walkTopDown().maxDepth(6).forEach { dir ->
-                if (dir.isDirectory && dir.name.equals("Experts", ignoreCase = true) &&
-                    dir.parentFile?.name.equals("MQL5", ignoreCase = true)
-                ) {
-                    source.copyTo(File(dir, fileName), overwrite = true)
+            // Runtime rootfs lives in filesDir/rootfs/home/<user>-<id>/.wine/drive_c/users/...
+            // (legacy builds used filesDir/imagefs). Mirror into every MQL5\Experts folder.
+            val homeRoots = listOf(
+                File(context.filesDir, "rootfs/home"),
+                File(context.filesDir, "imagefs/home"),
+            )
+            for (homeRoot in homeRoots) {
+                if (!homeRoot.isDirectory) continue
+                homeRoot.listFiles()?.forEach { home ->
+                    val usersDir = File(home, ".wine/drive_c/users")
+                    if (!usersDir.isDirectory) return@forEach
+                    usersDir.walkTopDown().maxDepth(10).forEach { dir ->
+                        if (dir.isDirectory && dir.name.equals("Experts", ignoreCase = true) &&
+                            dir.parentFile?.name.equals("MQL5", ignoreCase = true)
+                        ) {
+                            source.copyTo(File(dir, fileName), overwrite = true)
+                        }
+                    }
                 }
             }
         } catch (_: Exception) {

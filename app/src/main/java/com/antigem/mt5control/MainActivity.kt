@@ -15,8 +15,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -31,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
@@ -94,6 +100,7 @@ private fun Mt5ControlApp() {
     val scope = rememberCoroutineScope()
 
     var activeTab by rememberSaveable { mutableStateOf(NavTab.DESK) }
+    var showStopConfirm by remember { mutableStateOf(false) }
     val workspaceName = remember { RuntimeManager.getWorkspaceDir(context).name }
 
     val showMessage: (String) -> Unit = { msg ->
@@ -117,12 +124,13 @@ private fun Mt5ControlApp() {
                         ui = ui,
                         flags = flags,
                         runtimeRunning = runtime.runtimeRunning,
-                        onStopTerminal = {
-                            RuntimeManager.shutdownRuntime(context)
-                            showMessage("MT5 runtime stopped")
-                        },
+                        onStopTerminal = { showStopConfirm = true },
                         onLaunchTerminal = {
-                            if (!RuntimeManager.launchMt5Terminal(context)) {
+                            if (runtime.runtimeRunning) {
+                                if (!RuntimeManager.resumeMt5Terminal(context)) {
+                                    showMessage("PC session is not running")
+                                }
+                            } else if (!RuntimeManager.launchMt5Terminal(context)) {
                                 activeTab = NavTab.SETUP
                                 showMessage("Initialize Wine/Box64 runtime first")
                             }
@@ -161,6 +169,12 @@ private fun Mt5ControlApp() {
                     ui = ui,
                     flags = flags,
                     onShowMessage = showMessage,
+                    runtimeRunning = runtime.runtimeRunning,
+                    onContinueTerminal = {
+                        if (!RuntimeManager.resumeMt5Terminal(context)) {
+                            showMessage("PC session is not running")
+                        }
+                    },
                     modifier = contentModifier,
                 )
                 NavTab.MARKET -> MarketScreen(
@@ -188,4 +202,44 @@ private fun Mt5ControlApp() {
         onUpdateNow = { AppUpdater.downloadAndInstall(context) },
         onDismiss = { AppUpdater.dismiss() },
     )
+
+    if (showStopConfirm) {
+        AlertDialog(
+            onDismissRequest = { showStopConfirm = false },
+            containerColor = CrimsonPalette.GlassSurfaceSolid,
+            titleContentColor = CrimsonPalette.TextPrimary,
+            textContentColor = CrimsonPalette.TextSecondary,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Stop MT5 PC?",
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text("This shuts down the running Wine/MT5 session and closes the PC. Use \"Back to App\" inside the PC to keep it running in the background instead.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showStopConfirm = false
+                        RuntimeManager.shutdownRuntime(context)
+                        showMessage("MT5 runtime stopped")
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonPalette.LossRed,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("Stop MT5", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopConfirm = false }) {
+                    Text("Cancel", color = CrimsonPalette.Ember)
+                }
+            },
+        )
+    }
 }

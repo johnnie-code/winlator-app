@@ -8,16 +8,24 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -137,6 +145,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public int frameRatingWindowId = -1;
     private Win32AppWorkarounds win32AppWorkarounds;
     private String screenEffectProfile;
+    private boolean sessionCleanedUp = false;
+    private boolean clipboardListenerRegistered = false;
+    private boolean suppressClipboardSyncToWine = false;
+    private String lastClipboardSentToWine = "";
+    private final ClipboardManager.OnPrimaryClipChangedListener clipboardListener = () -> {
+        if (!suppressClipboardSyncToWine) pushClipboardToWine(false);
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -150,8 +165,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         final PreloaderDialog preloaderDialog = new PreloaderDialog(this);
         preferences = PreferenceManager.getDefaultSharedPreferences(this);
-        boolean useAndroidClipboardOnWine = preferences.getBoolean("use_android_clipboard_on_wine", false);
-        clipboardManager = useAndroidClipboardOnWine ? (ClipboardManager)getSystemService(CLIPBOARD_SERVICE) : null;
+        if (!preferences.contains("enable_background_protection")) {
+            preferences.edit().putBoolean("enable_background_protection", true).apply();
+        }
+        // CrimsonDesk: clipboard sharing with the Wine PC is always enabled for this flow.
+        if (!preferences.getBoolean("use_android_clipboard_on_wine", true)) {
+            preferences.edit().putBoolean("use_android_clipboard_on_wine", true).apply();
+        }
+        clipboardManager = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
 
         drawerLayout = findViewById(R.id.DrawerLayout);
         drawerLayout.setOnApplyWindowInsetsListener((view, windowInsets) -> windowInsets.replaceSystemWindowInsets(0, 0, 0, 0));
@@ -306,12 +327,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (captureView.requestFocus()) captureView.requestPointerCapture();
             }
 
-            if (winHandler != null && clipboardManager != null && clipboardManager.hasPrimaryClip()) {
-                ClipData primaryClip = clipboardManager.getPrimaryClip();
-                if (primaryClip != null && primaryClip.getItemCount() > 0) {
-                    winHandler.setClipboardData(primaryClip.getItemAt(0).getText().toString());
-                }
-            }
+            pushClipboardToWine(false);
         }
     }
 
@@ -321,8 +337,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (environment != null) {
             xServerView.onResume();
             environment.onResume();
+            xServerView.requestRender();
         }
         ForegroundService.onResumeSession(this);
+        registerClipboardListener();
+        // Catch up with anything copied on the phone while the PC was in background.
+        pushClipboardToWine(false);
     }
 
     @Override
@@ -347,13 +367,30 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        unregisterClipboardListener();
         if (activeInstance == this) {
             activeInstance = null;
         }
-        winHandler.stop();
-        if (environment != null) environment.stopEnvironmentComponents();
-        ForegroundService.stopSession(this);
+        // Only tear down the Wine/MT5 environment when this activity is truly finishing
+        // (explicit Exit) or being removed from the task. Merely sending it to the
+        // background (Back to App) keeps the activity and all guest processes alive.
+        if (isFinishing()) cleanupSession();
         super.onDestroy();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // XServerDisplayActivity is singleTask: tapping "Continue PC" while the PC is
+        // already running lands here. Keep the existing environment untouched and only
+        // refresh the surface; never restart the session from a resume intent.
+        if (drawerLayout != null) drawerLayout.closeDrawers();
+        if (xServerView != null && environment != null) {
+            xServerView.requestRender();
+        }
+        else if (intent != null) {
+            setIntent(intent);
+        }
     }
 
     public static boolean isRunning() {
@@ -437,10 +474,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 showTouchpadHelpDialog();
                 break;
             case R.id.menu_item_mt5_desk:
+                minimizeToApp();
+                break;
+            case R.id.menu_item_paste_clipboard:
+                pasteClipboardToWineWithFeedback();
                 drawerLayout.closeDrawers();
-                Intent deskIntent = new Intent(this, com.antigem.mt5control.MainActivity.class);
-                deskIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(deskIntent);
                 break;
             case R.id.menu_item_exit:
                 exit();
@@ -453,9 +491,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return preferences;
     }
 
-    private void exit() {
+    private void cleanupSession() {
+        if (sessionCleanedUp) return;
+        sessionCleanedUp = true;
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
+        ForegroundService.stopSession(this);
+    }
+
+    private void exit() {
+        cleanupSession();
 
         Intent intent = getIntent();
         if (intent.hasExtra("exec_path")) {
@@ -465,7 +510,172 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             AppUtils.restartApplication(this, options);
         }
         else AppUtils.restartApplication(this);
-        ForegroundService.stopSession(this);
+    }
+
+    /**
+     * Sends the PC view to the back stack and brings the CrimsonDesk app to the front.
+     * The Wine/MT5 environment, guest processes and ForegroundService keep running.
+     */
+    private void minimizeToApp() {
+        if (drawerLayout != null) drawerLayout.closeDrawers();
+        Intent deskIntent = new Intent(this, com.antigem.mt5control.MainActivity.class);
+        deskIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(deskIntent);
+    }
+
+    private void registerClipboardListener() {
+        if (clipboardManager == null || clipboardListenerRegistered) return;
+        try {
+            clipboardManager.addPrimaryClipChangedListener(clipboardListener);
+            clipboardListenerRegistered = true;
+        }
+        catch (Exception ignored) {}
+    }
+
+    private void unregisterClipboardListener() {
+        if (clipboardManager == null || !clipboardListenerRegistered) return;
+        try {
+            clipboardManager.removePrimaryClipChangedListener(clipboardListener);
+        }
+        catch (Exception ignored) {}
+        clipboardListenerRegistered = false;
+    }
+
+    /**
+     * Pushes the current Android clipboard text into the Wine clipboard through
+     * WinHandler (Windows side loads it via winhandler.exe).
+     * @param force resend even if the text matches the last value sent.
+     * @return true if clipboard text was sent.
+     */
+    private boolean pushClipboardToWine(boolean force) {
+        if (winHandler == null || clipboardManager == null) return false;
+        try {
+            if (!clipboardManager.hasPrimaryClip()) return false;
+            ClipData clip = clipboardManager.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return false;
+            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            if (text == null) return false;
+            String value = text.toString();
+            if (value.isEmpty()) return false;
+            if (!force && value.equals(lastClipboardSentToWine)) return false;
+            lastClipboardSentToWine = value;
+            winHandler.setClipboardData(value);
+            return true;
+        }
+        catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void pasteClipboardToWineWithFeedback() {
+        boolean sent = pushClipboardToWine(true);
+        Toast.makeText(this, sent ? R.string.clipboard_sent_to_pc : R.string.clipboard_empty, Toast.LENGTH_SHORT).show();
+    }
+
+    private void setupPcControlOverlay() {
+        FrameLayout rootView = findViewById(R.id.FLXServerDisplay);
+        if (rootView == null) return;
+        final float density = getResources().getDisplayMetrics().density;
+
+        final LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(0xCC140B0D);
+        pillBg.setCornerRadius(22 * density);
+        pillBg.setStroke(Math.max(1, Math.round(1.2f * density)), 0xCCFF7A1A);
+        pill.setBackground(pillBg);
+        pill.setPadding(Math.round(5 * density), Math.round(4 * density), Math.round(5 * density), Math.round(4 * density));
+        pill.setElevation(8 * density);
+        pill.setAlpha(0.94f);
+
+        TextView backBtn = createOverlayButton(getString(R.string.overlay_back_to_app), 0xFFFFF7ED);
+        backBtn.setContentDescription(getString(R.string.back_to_app_keep_running));
+        backBtn.setOnClickListener((v) -> minimizeToApp());
+
+        View divider = new View(this);
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(Math.max(1, Math.round(density)), Math.round(14 * density));
+        dividerLp.setMargins(Math.round(3 * density), 0, Math.round(3 * density), 0);
+        divider.setLayoutParams(dividerLp);
+        divider.setBackgroundColor(0x33FFFFFF);
+
+        TextView pasteBtn = createOverlayButton(getString(R.string.overlay_paste_to_pc), 0xFFFDBA74);
+        pasteBtn.setContentDescription(getString(R.string.paste_clipboard_to_pc));
+        pasteBtn.setOnClickListener((v) -> pasteClipboardToWineWithFeedback());
+
+        pill.addView(backBtn);
+        pill.addView(divider);
+        pill.addView(pasteBtn);
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.leftMargin = Math.round(10 * density);
+        lp.topMargin = Math.round(10 * density);
+        rootView.addView(pill, lp);
+
+        attachOverlayTouch(pill, pill, rootView, lp);
+        attachOverlayTouch(backBtn, pill, rootView, lp);
+        attachOverlayTouch(pasteBtn, pill, rootView, lp);
+    }
+
+    private TextView createOverlayButton(String label, int textColor) {
+        float density = getResources().getDisplayMetrics().density;
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextColor(textColor);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(Math.round(9 * density), Math.round(5 * density), Math.round(9 * density), Math.round(5 * density));
+        button.setSingleLine(true);
+        button.setClickable(true);
+        button.setFocusable(true);
+        return button;
+    }
+
+    /** Lets the overlay pill be dragged around the screen while preserving tap clicks. */
+    private void attachOverlayTouch(View target, final View pill, final View boundary, final FrameLayout.LayoutParams lp) {
+        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        target.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX, downRawY;
+            private int startLeft, startTop;
+            private boolean dragging;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startLeft = lp.leftMargin;
+                        startTop = lp.topMargin;
+                        dragging = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = event.getRawX() - downRawX;
+                        float dy = event.getRawY() - downRawY;
+                        if (!dragging && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) dragging = true;
+                        if (dragging) {
+                            int maxX = Math.max(0, boundary.getWidth() - pill.getWidth());
+                            int maxY = Math.max(0, boundary.getHeight() - pill.getHeight());
+                            lp.leftMargin = Math.max(0, Math.min(maxX, startLeft + Math.round(dx)));
+                            lp.topMargin = Math.max(0, Math.min(maxY, startTop + Math.round(dy)));
+                            pill.setLayoutParams(lp);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        if (!dragging) v.performClick();
+                        dragging = false;
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        dragging = false;
+                        return true;
+                }
+                return false;
+            }
+        });
     }
 
     private void setupWineSystemFiles() {
@@ -657,6 +867,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (MainActivity.DEBUG_MODE) rootView.addView(AppUtils.createDebugMsgTextView(this));
         AppUtils.observeSoftKeyboardVisibility(drawerLayout, renderer::setScreenOffsetYRelativeToCursor);
+        setupPcControlOverlay();
     }
 
     private void showInputControlsDialog() {

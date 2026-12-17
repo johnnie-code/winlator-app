@@ -151,13 +151,13 @@ fun DaylightTopBar(
                 modifier = Modifier.height(30.dp),
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CrimsonPalette.Crimson,
+                    containerColor = if (runtimeRunning) CrimsonPalette.Ember else CrimsonPalette.Crimson,
                     contentColor = Color.White,
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             ) {
                 Text(
-                    text = "Terminal",
+                    text = if (runtimeRunning) "Continue PC" else "Terminal",
                     style = MtType.labelBadge,
                     color = Color.White,
                 )
@@ -473,6 +473,8 @@ fun DeskScreen(
     ui: UiState,
     flags: ControlFlags,
     onShowMessage: (String) -> Unit = {},
+    runtimeRunning: Boolean = false,
+    onContinueTerminal: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val mt = MaterialTheme.mtColors
@@ -566,6 +568,50 @@ fun DeskScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (runtimeRunning && onContinueTerminal != null) {
+            item {
+                GlassCard(
+                    cornerRadius = 18.dp,
+                    accentGlow = true,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "PC RUNNING IN BACKGROUND",
+                                style = MtType.labelEyebrow,
+                                color = CrimsonPalette.Ember,
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Wine / MT5 is still alive. Jump straight back in.",
+                                style = MtType.bodySm,
+                                color = mt.ink2,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Button(
+                            onClick = onContinueTerminal,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CrimsonPalette.Ember,
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier.height(38.dp),
+                        ) {
+                            Text(
+                                text = "Continue PC",
+                                style = MtType.labelChip,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (!ui.online) {
             item {
                 OfflineWarnBanner(lastStateAt = ui.lastStateAt, now = ui.now)

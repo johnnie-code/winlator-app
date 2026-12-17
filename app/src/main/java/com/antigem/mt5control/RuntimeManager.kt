@@ -218,7 +218,47 @@ object RuntimeManager {
     }
 
     fun activateBrokerProfile(context: Context, profile: BrokerProfile) {
-        saveBrokerCredentials(context, profile.login, profile.password, profile.server)
+        val appCtx = context.applicationContext
+        saveBrokerCredentials(appCtx, profile.login, profile.password, profile.server)
+        // Ask the running watcher (inside the Wine/MT5 PC) to restart the
+        // terminal with the freshly written startup.ini so the account switch
+        // takes effect without the user restarting the PC manually. The request
+        // file is also written when the PC is not up yet: watch.bat checks for
+        // a pending request when it starts.
+        val requested = requestLiveAccountSwitch(appCtx)
+        val label = profile.name.ifBlank { "${profile.login} @ ${profile.server}" }
+        _state.update {
+            it.copy(
+                statusMessage = if (requested) {
+                    "Switching MT5 to $label…"
+                } else {
+                    "Saved auto-login for $label"
+                },
+            )
+        }
+    }
+
+    /**
+     * Drop a switch request into the shared workspace; watch.bat watches for
+     * `<workspace>/mt5ctl/switch_account.req` on every loop iteration (and at
+     * startup), kills terminal64.exe and relaunches it with startup.ini.
+     * Written atomically (tmp + rename) so the watcher never reads a partial file.
+     */
+    fun requestLiveAccountSwitch(context: Context): Boolean {
+        return try {
+            val mt5ctlDir = File(getWorkspaceDir(context.applicationContext), "mt5ctl").apply { mkdirs() }
+            val req = File(mt5ctlDir, "switch_account.req")
+            val tmp = File(mt5ctlDir, "switch_account.req.tmp")
+            tmp.writeText("requested_at=${System.currentTimeMillis()}\r\n")
+            if (req.exists()) req.delete()
+            if (!tmp.renameTo(req)) {
+                tmp.copyTo(req, overwrite = true)
+                tmp.delete()
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun deleteBrokerProfile(context: Context, profileId: String) {
@@ -321,6 +361,7 @@ object RuntimeManager {
                 val manager = ContainerManager(appCtx)
                 val container = ensureDeskContainer(manager, workspaceDir)
                     ?: throw IllegalStateException("Failed to create '$CONTAINER_NAME' container")
+                mirrorBuiltinIntoContainerExperts(container, workspaceDir)
 
                 val installerOk = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
 
@@ -406,6 +447,11 @@ object RuntimeManager {
     fun launchMt5Terminal(context: Context): Boolean {
         val appCtx = context.applicationContext
         ensureBackgroundProtection(appCtx)
+        // If the PC session is already alive, never provision or start a second
+        // one: just bring the existing XServerDisplayActivity to the foreground.
+        if (XServerDisplayActivity.isRunning()) {
+            return bringRunningDeskToFront(appCtx)
+        }
         val rootFS = RootFS.find(appCtx)
         if (!rootFS.isValid || rootFS.version < RootFSInstaller.LATEST_VERSION) {
             return false
@@ -423,6 +469,8 @@ object RuntimeManager {
             return false
         }
 
+        mirrorBuiltinIntoContainerExperts(container, workspaceDir)
+
         val intent = Intent(context, XServerDisplayActivity::class.java).apply {
             putExtra("container_id", container.id)
             putExtra("exec_path", getStartScriptFile(appCtx).absolutePath)
@@ -431,6 +479,44 @@ object RuntimeManager {
         context.startActivity(intent)
         _state.update { it.copy(runtimeRunning = true) }
         return true
+    }
+
+    /**
+     * Resume the already-running MT5 PC session without provisioning,
+     * restarting or recreating the Wine environment. Falls back to a normal
+     * [launchMt5Terminal] when no session is running.
+     */
+    fun resumeMt5Terminal(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        ensureBackgroundProtection(appCtx)
+        if (XServerDisplayActivity.isRunning()) {
+            return bringRunningDeskToFront(appCtx)
+        }
+        return launchMt5Terminal(appCtx)
+    }
+
+    private fun bringRunningDeskToFront(appCtx: Context): Boolean {
+        val container = findDeskContainer(ContainerManager(appCtx))
+        val containerId = container?.id ?: _state.value.containerId
+        val intent = Intent(appCtx, XServerDisplayActivity::class.java).apply {
+            // XServerDisplayActivity is singleTask: REORDER_TO_FRONT + SINGLE_TOP + NEW_TASK
+            // hands the intent to onNewIntent() and keeps the existing environment intact.
+            addFlags(
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NEW_TASK,
+            )
+            if (containerId != null) putExtra("container_id", containerId)
+            putExtra("exec_path", getStartScriptFile(appCtx).absolutePath)
+        }
+        return try {
+            appCtx.startActivity(intent)
+            _state.update { it.copy(runtimeRunning = true, errorMessage = null) }
+            true
+        } catch (e: Exception) {
+            _state.update { it.copy(errorMessage = "Could not resume MT5 session: ${e.message}") }
+            false
+        }
     }
 
     private fun findTerminalInContainer(container: Container): Boolean {
@@ -474,23 +560,66 @@ object RuntimeManager {
 
     private fun ensureDeskContainer(manager: ContainerManager, workspaceDir: File): Container? {
         findDeskContainer(manager)?.let { existing ->
+            var changed = false
             val expectedDrives = "D:${workspaceDir.absolutePath}"
             if (existing.drives != expectedDrives) {
                 existing.drives = expectedDrives
-                existing.saveData()
+                changed = true
             }
+            // Performance: older builds created the desk with the STABILITY Box64
+            // preset, which makes Wine/MT5 painfully slow. Migrate existing "MT5 Desk"
+            // containers to PERFORMANCE once (Graphics driver / DX wrapper stay at the
+            // Winlator defaults on purpose: they are the safest launch configuration).
+            if (existing.box64Preset == Box64Preset.STABILITY) {
+                existing.box64Preset = Box64Preset.PERFORMANCE
+                changed = true
+            }
+            if (changed) existing.saveData()
             return existing
         }
 
         val data = JSONObject().apply {
             put("name", CONTAINER_NAME)
+            // 800x600 keeps the guest screen cheap to render; do not increase it.
             put("screenSize", "800x600")
-            put("box64Preset", Box64Preset.STABILITY)
+            // PERFORMANCE Box64 preset gives MT5/Wine usable speed; STABILITY was too slow.
+            put("box64Preset", Box64Preset.PERFORMANCE)
             put("startupSelection", Container.STARTUP_SELECTION_ESSENTIAL.toInt())
             put("drives", "D:${workspaceDir.absolutePath}")
             put("wincomponents", Container.DEFAULT_WINCOMPONENTS)
         }
         return manager.createContainer(data)
+    }
+
+    /**
+     * Android-side safety net for the compile chain: copy MT5Control.mq5 (and a
+     * previously compiled MT5Control.ex5 if present) straight into every
+     * MetaQuotes terminal MQL5\Experts folder inside the desk container.
+     * watch.bat / start_mt5.bat do the same at runtime; this makes the source
+     * visible in MT5 even before the batch auto-detection runs.
+     */
+    private fun mirrorBuiltinIntoContainerExperts(container: Container, workspaceDir: File) {
+        try {
+            val mt5ctlDir = File(workspaceDir, "mt5ctl")
+            val source = File(mt5ctlDir, "MT5Control.mq5")
+            val ex5 = File(mt5ctlDir, "MT5Control.ex5")
+            if (!source.isFile && !ex5.isFile) return
+            val usersDir = File(container.rootDir, ".wine/drive_c/users")
+            if (!usersDir.isDirectory) return
+            usersDir.walkTopDown().maxDepth(10).forEach { dir ->
+                if (dir.isDirectory && dir.name.equals("MQL5", ignoreCase = true) &&
+                    dir.parentFile?.parentFile?.name.equals("Terminal", ignoreCase = true)
+                ) {
+                    val experts = File(dir, "Experts").apply { mkdirs() }
+                    if (experts.isDirectory) {
+                        if (source.isFile) source.copyTo(File(experts, source.name), overwrite = true)
+                        if (ex5.isFile) ex5.copyTo(File(experts, ex5.name), overwrite = true)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Non-fatal: start_mt5.bat / watch.bat repeat this inside Wine.
+        }
     }
 
     private fun provisionWorkspaceAssets(context: Context, workspaceDir: File) {
@@ -515,7 +644,7 @@ object RuntimeManager {
         startBat.writeText(
             """
             @echo off
-            setlocal enabledelayedexpansion
+            setlocal EnableExtensions EnableDelayedExpansion
             call :find_mt5
             if not defined MT5_DIR (
               if exist "D:\$INSTALLER_FILENAME" (
@@ -539,46 +668,58 @@ object RuntimeManager {
                 )
               )
             )
-            if defined MT5_DIR (
-              if not exist "!MT5_DIR!\MQL5\Experts" mkdir "!MT5_DIR!\MQL5\Experts"
-              if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "!MT5_DIR!\MQL5\Experts\" >nul
-              if exist "D:\mt5ctl\MT5Control.ex5" copy /Y "D:\mt5ctl\MT5Control.ex5" "!MT5_DIR!\MQL5\Experts\" >nul
-              if exist "!MT5_DIR!\metaeditor64.exe" (
-                if not exist "!MT5_DIR!\MQL5\Experts\MT5Control.ex5" (
-                  start /wait "" "!MT5_DIR!\metaeditor64.exe" /compile:"!MT5_DIR!\MQL5\Experts\MT5Control.mq5"
-                )
-              )
-              set "MT5_DATA_DIR="
-              for /d %%D in ("%APPDATA%\MetaQuotes\Terminal\*") do (
-                if exist "%%~fD\MQL5\Experts" (
-                  if not defined MT5_DATA_DIR set "MT5_DATA_DIR=%%~fD"
-                  if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "%%~fD\MQL5\Experts\" >nul
-                  if exist "!MT5_DIR!\MQL5\Experts\MT5Control.ex5" (
-                    copy /Y "!MT5_DIR!\MQL5\Experts\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
-                  ) else if exist "D:\mt5ctl\MT5Control.ex5" (
-                    copy /Y "D:\mt5ctl\MT5Control.ex5" "%%~fD\MQL5\Experts\" >nul
-                  )
-                )
-              )
-              if not defined MT5_DATA_DIR set "MT5_DATA_DIR=!MT5_DIR!"
-              > "D:\mt5ctl\config.bat" (
-                echo(@echo off
-                echo(set "MT5_DATA=!MT5_DATA_DIR!"
-                echo(set "TERMINAL=!MT5_DIR!\terminal64.exe"
-                echo(set "METAEDITOR=!MT5_DIR!\metaeditor64.exe"
-                echo(set "RESTART_TERMINAL=1"
-              )
-              if exist "D:\mt5ctl\watch.bat" (
-                start "" /min "D:\mt5ctl\watch.bat"
-              )
-              if exist "D:\mt5ctl\startup.ini" (
-                start /wait "" "!MT5_DIR!\terminal64.exe" /config:"D:\mt5ctl\startup.ini"
-              ) else (
-                start /wait "" "!MT5_DIR!\terminal64.exe"
-              )
-            ) else (
+            if not defined MT5_DIR (
               echo MetaTrader 5 is not installed yet. Download the installer in Setup first, or run it from D:\.
               start /wait "" "C:\windows\wfm.exe"
+              goto :eof
+            )
+
+            rem Fallback MQL5\Experts inside the install folder.
+            if not exist "!MT5_DIR!\MQL5\Experts" mkdir "!MT5_DIR!\MQL5\Experts" >nul 2>&1
+            if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "!MT5_DIR!\MQL5\Experts\" >nul 2>&1
+
+            call :find_metaeditor
+            rem Find every real terminal data folder:
+            rem   %APPDATA%\MetaQuotes\Terminal\<hash>  and
+            rem   C:\users\*\AppData\Roaming\MetaQuotes\Terminal\<hash>
+            call :detect_data
+            if not defined MT5_DATA if exist "!MT5_DIR!\MQL5\Experts" set "MT5_DATA=!MT5_DIR!"
+
+            rem Auto-compile MT5Control.mq5: wait for MetaEditor to really finish,
+            rem search for the produced .ex5 and copy it to every Experts folder.
+            if defined METAEDITOR if exist "!METAEDITOR!" call :auto_compile_builtin
+
+            if exist "D:\mt5ctl\MT5Control.mq5" call :mirror_file "D:\mt5ctl\MT5Control.mq5" "MT5Control.mq5"
+            if exist "D:\mt5ctl\MT5Control.ex5" call :mirror_file "D:\mt5ctl\MT5Control.ex5" "MT5Control.ex5"
+
+            rem Write watcher config with the detected real data folder (may be
+            rem empty on first install; watch.bat re-detects when MT5 creates it).
+            rem One redirect per line avoids parentheses-in-block pitfalls.
+            > "D:\mt5ctl\config.bat" echo @echo off
+            >> "D:\mt5ctl\config.bat" echo set "MT5_DATA=!MT5_DATA!"
+            >> "D:\mt5ctl\config.bat" echo set "TERMINAL=!MT5_DIR!\terminal64.exe"
+            >> "D:\mt5ctl\config.bat" echo set "METAEDITOR=!METAEDITOR!"
+            >> "D:\mt5ctl\config.bat" echo set "MT5_DIR=!MT5_DIR!"
+            >> "D:\mt5ctl\config.bat" echo set "RESTART_TERMINAL=1"
+
+            rem Lifecycle: the watcher must be the foreground guest process so the
+            rem PC session stays alive when watch.bat kills/restarts terminal64.exe
+            rem (account switch, backtest, attach). Launch terminal in the
+            rem background first, then run the watcher in the foreground.
+            if not exist "D:\mt5ctl\watch.bat" goto :run_terminal_foreground
+            if exist "D:\mt5ctl\startup.ini" (
+              start "" "!MT5_DIR!\terminal64.exe" /config:"D:\mt5ctl\startup.ini"
+            ) else (
+              start "" "!MT5_DIR!\terminal64.exe"
+            )
+            call "D:\mt5ctl\watch.bat"
+            goto :eof
+
+            :run_terminal_foreground
+            if exist "D:\mt5ctl\startup.ini" (
+              start /wait "" "!MT5_DIR!\terminal64.exe" /config:"D:\mt5ctl\startup.ini"
+            ) else (
+              start /wait "" "!MT5_DIR!\terminal64.exe"
             )
             goto :eof
 
@@ -586,18 +727,186 @@ object RuntimeManager {
             set "MT5_DIR="
             if exist "C:\MT5\terminal64.exe" set "MT5_DIR=C:\MT5"
             if not defined MT5_DIR if exist "%ProgramFiles%\MetaTrader 5\terminal64.exe" set "MT5_DIR=%ProgramFiles%\MetaTrader 5"
+            if not defined MT5_DIR if exist "C:\Program Files\MetaTrader 5\terminal64.exe" set "MT5_DIR=C:\Program Files\MetaTrader 5"
+            if not defined MT5_DIR if exist "C:\Program Files (x86)\MetaTrader 5\terminal64.exe" set "MT5_DIR=C:\Program Files (x86)\MetaTrader 5"
             if not defined MT5_DIR (
               for /d %%P in ("%ProgramFiles%\*") do (
                 if not defined MT5_DIR if exist "%%~fP\terminal64.exe" set "MT5_DIR=%%~fP"
               )
             )
-            if not defined MT5_DIR if defined ProgramFiles(x86) (
-              for /d %%P in ("%ProgramFiles(x86)%\*") do (
+            if not defined MT5_DIR (
+              for /d %%P in ("C:\Program Files\*") do (
+                if not defined MT5_DIR if exist "%%~fP\terminal64.exe" set "MT5_DIR=%%~fP"
+              )
+            )
+            if not defined MT5_DIR (
+              for /d %%P in ("C:\Program Files (x86)\*") do (
                 if not defined MT5_DIR if exist "%%~fP\terminal64.exe" set "MT5_DIR=%%~fP"
               )
             )
             goto :eof
-            """.trimIndent() + "\r\n",
+
+            :find_metaeditor
+            set "METAEDITOR="
+            if exist "!MT5_DIR!\metaeditor64.exe" set "METAEDITOR=!MT5_DIR!\metaeditor64.exe"
+            if defined METAEDITOR goto :eof
+            if exist "C:\MT5\metaeditor64.exe" set "METAEDITOR=C:\MT5\metaeditor64.exe"
+            if not defined METAEDITOR if exist "%ProgramFiles%\MetaTrader 5\metaeditor64.exe" set "METAEDITOR=%ProgramFiles%\MetaTrader 5\metaeditor64.exe"
+            if not defined METAEDITOR if exist "C:\Program Files\MetaTrader 5\metaeditor64.exe" set "METAEDITOR=C:\Program Files\MetaTrader 5\metaeditor64.exe"
+            if not defined METAEDITOR if exist "C:\Program Files (x86)\MetaTrader 5\metaeditor64.exe" set "METAEDITOR=C:\Program Files (x86)\MetaTrader 5\metaeditor64.exe"
+            if defined METAEDITOR goto :eof
+            for /d %%P in ("%ProgramFiles%\*") do if not defined METAEDITOR if exist "%%~fP\metaeditor64.exe" set "METAEDITOR=%%~fP\metaeditor64.exe"
+            for /d %%P in ("C:\Program Files\*") do if not defined METAEDITOR if exist "%%~fP\metaeditor64.exe" set "METAEDITOR=%%~fP\metaeditor64.exe"
+            for /d %%P in ("C:\Program Files (x86)\*") do if not defined METAEDITOR if exist "%%~fP\metaeditor64.exe" set "METAEDITOR=%%~fP\metaeditor64.exe"
+            goto :eof
+
+            :detect_data
+            set "MT5_DATA="
+            set "MT5_HAS_ORIGIN=0"
+            if defined APPDATA (
+              for /d %%T in ("!APPDATA!\MetaQuotes\Terminal\*") do call :consider_data "%%~fT"
+            )
+            for /d %%U in ("C:\users\*") do (
+              if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+                for /d %%T in ("%%~fU\AppData\Roaming\MetaQuotes\Terminal\*") do call :consider_data "%%~fT"
+              )
+            )
+            if not defined MT5_DATA if exist "!MT5_DIR!\MQL5\Experts" set "MT5_DATA=!MT5_DIR!"
+            goto :eof
+
+            :consider_data
+            if not exist "%~1\MQL5" goto :eof
+            if not exist "%~1\MQL5\Experts" mkdir "%~1\MQL5\Experts" >nul 2>&1
+            if not exist "%~1\MQL5\Experts" goto :eof
+            if not exist "%~1\origin.txt" (
+              if not defined MT5_DATA set "MT5_DATA=%~1"
+              goto :eof
+            )
+            if "!MT5_HAS_ORIGIN!"=="1" goto :eof
+            set "MT5_DATA=%~1"
+            set "MT5_HAS_ORIGIN=1"
+            goto :eof
+
+            :mirror_file
+            rem %1 = source, %2 = destination file name
+            set "MF_SRC=%~1"
+            set "MF_NAME=%~2"
+            if not exist "%MF_SRC%" exit /b 0
+            call :mirror_one "!MT5_DATA!" "!MF_SRC!" "!MF_NAME!"
+            call :mirror_one "!MT5_DIR!" "!MF_SRC!" "!MF_NAME!"
+            if defined APPDATA (
+              for /d %%T in ("!APPDATA!\MetaQuotes\Terminal\*") do call :mirror_one "%%~fT" "!MF_SRC!" "!MF_NAME!"
+            )
+            for /d %%U in ("C:\users\*") do (
+              if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+                for /d %%T in ("%%~fU\AppData\Roaming\MetaQuotes\Terminal\*") do call :mirror_one "%%~fT" "!MF_SRC!" "!MF_NAME!"
+              )
+            )
+            goto :eof
+
+            :mirror_one
+            rem %1 = root, %2 = source, %3 = destination file name
+            if "%~1"=="" exit /b 0
+            if not exist "%~1\MQL5" exit /b 0
+            if not exist "%~1\MQL5\Experts" mkdir "%~1\MQL5\Experts" >nul 2>&1
+            if not exist "%~1\MQL5\Experts" exit /b 0
+            if /i "%~1\MQL5\Experts\%~3"=="%~2" exit /b 0
+            copy /Y "%~2" "%~1\MQL5\Experts\%~3" >nul 2>&1
+            exit /b 0
+
+            :remove_ex5_all
+            set "RX_NAME=%~1"
+            del /f /q "D:\mt5ctl\%RX_NAME%" >nul 2>&1
+            if defined MT5_DATA del /f /q "!MT5_DATA!\MQL5\Experts\%RX_NAME%" >nul 2>&1
+            if defined MT5_DIR del /f /q "!MT5_DIR!\MQL5\Experts\%RX_NAME%" >nul 2>&1
+            if defined MT5_DIR del /f /q "!MT5_DIR!\%RX_NAME%" >nul 2>&1
+            if defined APPDATA (
+              for /d %%T in ("!APPDATA!\MetaQuotes\Terminal\*") do del /f /q "%%~fT\MQL5\Experts\%RX_NAME%" >nul 2>&1
+            )
+            for /d %%U in ("C:\users\*") do (
+              if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+                for /d %%T in ("%%~fU\AppData\Roaming\MetaQuotes\Terminal\*") do del /f /q "%%~fT\MQL5\Experts\%RX_NAME%" >nul 2>&1
+              )
+            )
+            goto :eof
+
+            :auto_compile_builtin
+            set "AC_SRC="
+            set "AC_EX5="
+            if defined MT5_DATA if exist "!MT5_DATA!\MQL5\Experts" (
+              set "AC_SRC=!MT5_DATA!\MQL5\Experts\MT5Control.mq5"
+              set "AC_EX5=!MT5_DATA!\MQL5\Experts\MT5Control.ex5"
+            )
+            if not defined AC_SRC if exist "!MT5_DIR!\MQL5\Experts" (
+              set "AC_SRC=!MT5_DIR!\MQL5\Experts\MT5Control.mq5"
+              set "AC_EX5=!MT5_DIR!\MQL5\Experts\MT5Control.ex5"
+            )
+            if not defined AC_SRC goto :eof
+            if exist "D:\mt5ctl\MT5Control.mq5" copy /Y "D:\mt5ctl\MT5Control.mq5" "!AC_SRC!" >nul 2>&1
+            if not exist "!AC_SRC!" goto :eof
+            if exist "!AC_EX5!" copy /Y "!AC_EX5!" "D:\mt5ctl\MT5Control.prev.ex5" >nul 2>&1
+            if not exist "D:\mt5ctl\MT5Control.prev.ex5" if exist "D:\mt5ctl\MT5Control.ex5" copy /Y "D:\mt5ctl\MT5Control.ex5" "D:\mt5ctl\MT5Control.prev.ex5" >nul 2>&1
+            call :remove_ex5_all "MT5Control.ex5"
+            del /f /q "D:\mt5ctl\compile_mt5control.log" >nul 2>&1
+            echo [mt5ctl] compiling MT5Control.mq5 with !METAEDITOR! ...
+            start "" /wait "!METAEDITOR!" /compile:"!AC_SRC!" /log:"D:\mt5ctl\compile_mt5control.log"
+            set "AC_EC=!ERRORLEVEL!"
+            call :wait_for_ex5 "!AC_EX5!" "D:\mt5ctl\compile_mt5control.log"
+            ping -n 2 127.0.0.1 >nul
+            set "AC_FOUND="
+            if exist "!AC_EX5!" set "AC_FOUND=!AC_EX5!"
+            if not defined AC_FOUND call :find_ex5_builtin "MT5Control.ex5"
+            if not defined AC_FOUND goto :ac_failed
+            copy /Y "!AC_FOUND!" "D:\mt5ctl\MT5Control.ex5" >nul 2>&1
+            call :mirror_file "!AC_FOUND!" "MT5Control.ex5"
+            echo [mt5ctl] MT5Control.ex5 ready: !AC_FOUND!
+            goto :eof
+
+            :ac_failed
+            if exist "D:\mt5ctl\MT5Control.prev.ex5" (
+              call :mirror_file "D:\mt5ctl\MT5Control.prev.ex5" "MT5Control.ex5"
+              copy /Y "D:\mt5ctl\MT5Control.prev.ex5" "D:\mt5ctl\MT5Control.ex5" >nul 2>&1
+              echo [mt5ctl] WARN MT5Control compile failed exit=!AC_EC! - previous ex5 kept
+            ) else (
+              echo [mt5ctl] WARN MT5Control compile failed exit=!AC_EC!
+            )
+            goto :eof
+
+            :find_ex5_builtin
+            set "AC_FOUND="
+            if exist "D:\mt5ctl\%~1" set "AC_FOUND=D:\mt5ctl\%~1"
+            if not defined AC_FOUND if exist "!MT5_DIR!\%~1" set "AC_FOUND=!MT5_DIR!\%~1"
+            if not defined AC_FOUND if exist "!MT5_DIR!\MQL5\Experts\%~1" set "AC_FOUND=!MT5_DIR!\MQL5\Experts\%~1"
+            if not defined AC_FOUND if defined MT5_DATA if exist "!MT5_DATA!\MQL5\Experts\%~1" set "AC_FOUND=!MT5_DATA!\MQL5\Experts\%~1"
+            if not defined AC_FOUND if defined MT5_DATA (
+              for /f "delims=" %%F in ('dir /b /s /a-d "!MT5_DATA!\%~1" 2^>nul') do if not defined AC_FOUND set "AC_FOUND=%%~fF"
+            )
+            if not defined AC_FOUND if defined MT5_DIR (
+              for /f "delims=" %%F in ('dir /b /s /a-d "!MT5_DIR!\%~1" 2^>nul') do if not defined AC_FOUND set "AC_FOUND=%%~fF"
+            )
+            if not defined AC_FOUND if defined APPDATA (
+              for /f "delims=" %%F in ('dir /b /s /a-d "!APPDATA!\MetaQuotes\Terminal\%~1" 2^>nul') do if not defined AC_FOUND set "AC_FOUND=%%~fF"
+            )
+            if not defined AC_FOUND for /d %%U in ("C:\users\*") do (
+              if not defined AC_FOUND if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+                for /f "delims=" %%F in ('dir /b /s /a-d "%%~fU\AppData\Roaming\MetaQuotes\Terminal\%~1" 2^>nul') do if not defined AC_FOUND set "AC_FOUND=%%~fF"
+              )
+            )
+            goto :eof
+
+            :wait_for_ex5
+            rem %1 = expected ex5, %2 = compile log
+            set "WF_N=0"
+            :wait_for_ex5_loop
+            if exist "%~1" goto :eof
+            set /a WF_N+=1
+            if !WF_N! GEQ 30 goto :eof
+            set "WF_RUN=0"
+            tasklist /FI "IMAGENAME eq metaeditor64.exe" 2>nul | find /I "metaeditor64.exe" >nul && set "WF_RUN=1"
+            if "!WF_RUN!"=="0" if exist "%~2" goto :eof
+            ping -n 2 127.0.0.1 >nul
+            goto :wait_for_ex5_loop
+            """.trimIndent().lines().joinToString("\r\n", postfix = "\r\n"),
         )
     }
 

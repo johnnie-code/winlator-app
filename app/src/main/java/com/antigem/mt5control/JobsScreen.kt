@@ -721,7 +721,14 @@ fun JobsScreen(
                     }
                 }
 
-                if (selectedJob != null && selectedJob.compileLogLines.isNotEmpty()) {
+                if (selectedJob != null && (
+                        selectedJob.compileLogLines.isNotEmpty() ||
+                            selectedJob.compileErrors.isNotEmpty() ||
+                            selectedJob.compileWarnings.isNotEmpty() ||
+                            selectedJob.ex5Path.isNotBlank() ||
+                            (selectedJob.stage == "compile" && selectedJob.state == JobState.ERROR)
+                        )
+                ) {
                     item {
                         CompileLogCard(job = selectedJob)
                     }
@@ -813,6 +820,25 @@ private fun ActiveJobBanner(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (job.ex5Path.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "EX5 · ${job.ex5Path}",
+                        style = MtType.numericXs,
+                        color = if (job.state == JobState.DONE) mt.logOk else mt.logWarning,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (job.stage == "compile" && job.state == JobState.ERROR) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "No .ex5 produced — see compiler output",
+                        style = MtType.caption,
+                        color = mt.loss,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
@@ -1192,9 +1218,25 @@ private fun CompileLogCard(job: Mt5Job) {
             color = mt.secondaryDeep,
         )
         Spacer(modifier = Modifier.height(6.dp))
-        if (job.compileErrors.isNotEmpty()) {
+        if (job.compileErrors.isNotEmpty() || job.compileWarnings.isNotEmpty()) {
+            val hasErrors = job.compileErrors.isNotEmpty()
             Text(
                 text = "${job.compileErrors.size} error(s), ${job.compileWarnings.size} warning(s)",
+                style = MtType.bodySm.copy(fontWeight = FontWeight.Bold),
+                color = if (hasErrors) mt.loss else mt.logWarning,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+        if (job.ex5Path.isNotBlank()) {
+            Text(
+                text = "EX5: ${job.ex5Path}",
+                style = MtType.numericXs,
+                color = if (job.state == JobState.DONE) mt.logOk else mt.logWarning,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        } else if (job.stage == "compile" && job.state == JobState.ERROR) {
+            Text(
+                text = "No .ex5 was produced or found in any MQL5\\Experts folder.",
                 style = MtType.bodySm.copy(fontWeight = FontWeight.Bold),
                 color = mt.loss,
             )
@@ -1210,18 +1252,26 @@ private fun CompileLogCard(job: Mt5Job) {
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                job.compileLogLines.take(30).forEach { line ->
-                    val lineColor = when {
-                        line.contains("error", ignoreCase = true) && !line.contains("0 error", ignoreCase = true) -> mt.logError
-                        line.contains("warning", ignoreCase = true) && !line.contains("0 warning", ignoreCase = true) -> mt.logWarning
-                        line.contains("0 error", ignoreCase = true) -> mt.logOk
-                        else -> mt.logText
-                    }
+                if (job.compileLogLines.isEmpty()) {
                     Text(
-                        text = line,
-                        style = MtType.numericXs,
-                        color = lineColor,
+                        text = "No compiler output was captured.",
+                        style = MtType.caption,
+                        color = mt.secondaryDeep,
                     )
+                } else {
+                    job.compileLogLines.take(30).forEach { line ->
+                        val lineColor = when {
+                            line.contains("error", ignoreCase = true) && !line.contains("0 error", ignoreCase = true) -> mt.logError
+                            line.contains("warning", ignoreCase = true) && !line.contains("0 warning", ignoreCase = true) -> mt.logWarning
+                            line.contains("0 error", ignoreCase = true) -> mt.logOk
+                            else -> mt.logText
+                        }
+                        Text(
+                            text = line,
+                            style = MtType.numericXs,
+                            color = lineColor,
+                        )
+                    }
                 }
             }
         }

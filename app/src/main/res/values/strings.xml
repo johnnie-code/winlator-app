@@ -369,4 +369,10 @@
     <string name="present_mode">Present Mode</string>
     <string name="async_pipeline_creation">Async pipeline creation</string>
     <string name="file_location">File Location</string>
+    <string name="back_to_app_keep_running">Back to App (Keep Running)</string>
+    <string name="paste_clipboard_to_pc">Paste clipboard to PC</string>
+    <string name="overlay_back_to_app">← Back to App</string>
+    <string name="overlay_paste_to_pc">Paste to PC</string>
+    <string name="clipboard_sent_to_pc">Phone clipboard sent to PC</string>
+    <string name="clipboard_empty">Phone clipboard is empty</string>
 </resources>
