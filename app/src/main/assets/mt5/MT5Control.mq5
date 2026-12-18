@@ -9,6 +9,9 @@
 //|  Tools -> Options -> Expert Advisors ->                          |
 //|  "Allow WebRequest for listed URL" and add the bridge base URL,  |
 //|  e.g.  http://127.0.0.1:8765                                     |
+//|  The Android app writes this allowlist into the terminal's       |
+//|  config/common.ini on the next launch, so manual entry is only   |
+//|  needed if the EA still logs error 4014.                         |
 //|  Without this, every WebRequest() call fails with error 4014     |
 //|  and the EA will only trade locally (no reporting, no commands). |
 //|                                                                  |
@@ -514,6 +517,10 @@ void NetFailure(const int err)
       g_last_net_print_ms = now;
       Print("MT5Control: WebRequest failed (error ", err, "). Bridge running? URL '",
             g_base_url, "' allowed in Tools > Options > Expert Advisors?");
+      if(err == 4014)
+         Print("MT5Control: error 4014 = WebRequest not allowlisted. Add '", g_base_url,
+               "' under Tools > Options > Expert Advisors > Allow WebRequest for listed URL",
+               " (the Android app auto-fixes this on the next terminal launch).");
    }
 
    if(g_last_net_event_ms == 0 || now - g_last_net_event_ms >= NET_EVENT_MS)

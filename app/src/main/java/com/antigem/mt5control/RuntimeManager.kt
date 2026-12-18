@@ -462,6 +462,16 @@ object RuntimeManager {
         val manager = ContainerManager(appCtx)
         val container = findDeskContainer(manager) ?: return false
 
+        // MT5 blocks WebRequest until the bridge URL is allowlisted in each
+        // terminal's config/common.ini (Tools > Options > Expert Advisors).
+        // Provision it while the terminal is still stopped: MT5 reads the file
+        // only at startup. Never block launch if this fails.
+        try {
+            Mt5WebRequestAllowlist.patchContainer(container.rootDir)
+        } catch (e: Exception) {
+            android.util.Log.w("Mt5WebReqAllow", "Launch-time allowlist patch failed: ${e.message}")
+        }
+
         val hasInstalledMt5 = findTerminalInContainer(container)
         val hasInstaller = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
         if (!hasInstalledMt5 && !hasInstaller) {
@@ -490,9 +500,42 @@ object RuntimeManager {
         val appCtx = context.applicationContext
         ensureBackgroundProtection(appCtx)
         if (XServerDisplayActivity.isRunning()) {
+            // The live session already read its allowlist at startup; patching
+            // common.ini now would be overwritten when MT5 exits. The next
+            // launchMt5Terminal() re-patches it while the terminal is stopped.
             return bringRunningDeskToFront(appCtx)
         }
         return launchMt5Terminal(appCtx)
+    }
+
+    /**
+     * Self-service fix for the MT5 "WebRequest failed (error 4014)" whitelist
+     * error: writes the bridge URL into every terminal's config/common.ini.
+     * MT5 only reads common.ini at startup, so the terminal must be restarted
+     * (Stop then Launch) for the change to take effect.
+     *
+     * @return number of terminal config files patched/created (0 if none).
+     */
+    fun repairMt5WebRequestPermission(context: Context): Int {
+        val appCtx = context.applicationContext
+        return try {
+            val container = findDeskContainer(ContainerManager(appCtx)) ?: return 0
+            Mt5WebRequestAllowlist.patchContainer(container.rootDir)
+        } catch (e: Exception) {
+            _state.update { it.copy(errorMessage = "WebRequest repair failed: ${e.message}") }
+            0
+        }
+    }
+
+    /** True when some terminal's common.ini already lists the bridge URL. */
+    fun isMt5BridgeUrlAllowed(context: Context): Boolean {
+        return try {
+            val appCtx = context.applicationContext
+            val container = findDeskContainer(ContainerManager(appCtx)) ?: return false
+            Mt5WebRequestAllowlist.isBridgeUrlAllowed(container.rootDir)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun bringRunningDeskToFront(appCtx: Context): Boolean {

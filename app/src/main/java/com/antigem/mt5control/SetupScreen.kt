@@ -471,6 +471,37 @@ fun SetupScreen(
                     style = MtType.bodySm,
                     color = mt.ink3,
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                var webRequestFixMsg by remember { mutableStateOf<String?>(null) }
+                TextButton(
+                    onClick = {
+                        val fixed = RuntimeManager.repairMt5WebRequestPermission(context)
+                        val msg = when {
+                            fixed <= 0 ->
+                                "Open MT5 once, then run auto-fix (or add the URL manually)."
+                            pcRunning ->
+                                "MT5 WebRequest permission written for $fixed terminal(s) — restart MT5 (Stop then Launch) to apply."
+                            else ->
+                                "MT5 WebRequest permission written for $fixed terminal(s) — restart MT5 to apply."
+                        }
+                        webRequestFixMsg = msg
+                        onShowMessage(msg)
+                    },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "Auto-Fix MT5 WebRequest Permission",
+                        style = MtType.buttonMd,
+                        color = mt.logOk,
+                    )
+                }
+                webRequestFixMsg?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MtType.bodySm,
+                        color = mt.ink2,
+                    )
+                }
             }
         }
 
