@@ -411,3 +411,100 @@ fun EditCodeIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) 
         drawLine(color, Offset(w * 0.56f, h * 0.24f), Offset(w * 0.44f, h * 0.76f), strokeWidth = sw, cap = StrokeCap.Round)
     }
 }
+
+/** Robot head glyph used by the Bots tab and bot cards. */
+@Composable
+fun BotIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = 1.8.dp.toPx()
+        // Antenna
+        drawLine(
+            color = color,
+            start = Offset(w * 0.50f, h * 0.30f),
+            end = Offset(w * 0.50f, h * 0.17f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(color = color, radius = 1.5.dp.toPx(), center = Offset(w * 0.50f, h * 0.12f))
+        // Head
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.18f, h * 0.32f),
+            size = Size(w * 0.64f, h * 0.46f),
+            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            style = Stroke(width = sw, join = StrokeJoin.Round),
+        )
+        // Eyes
+        drawCircle(color = color, radius = 1.5.dp.toPx(), center = Offset(w * 0.37f, h * 0.53f))
+        drawCircle(color = color, radius = 1.5.dp.toPx(), center = Offset(w * 0.63f, h * 0.53f))
+        // Mouth
+        drawLine(
+            color = color,
+            start = Offset(w * 0.40f, h * 0.68f),
+            end = Offset(w * 0.60f, h * 0.68f),
+            strokeWidth = sw * 0.9f,
+            cap = StrokeCap.Round,
+        )
+        // Ears
+        drawLine(color, Offset(w * 0.18f, h * 0.50f), Offset(w * 0.09f, h * 0.50f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.82f, h * 0.50f), Offset(w * 0.91f, h * 0.50f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
+/** Bell glyph for the notification inbox action. */
+@Composable
+fun BellIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = 1.8.dp.toPx()
+        val bell = Path().apply {
+            moveTo(w * 0.17f, h * 0.70f)
+            cubicTo(w * 0.24f, h * 0.62f, w * 0.27f, h * 0.58f, w * 0.27f, h * 0.44f)
+            cubicTo(w * 0.27f, h * 0.25f, w * 0.73f, h * 0.25f, w * 0.73f, h * 0.44f)
+            cubicTo(w * 0.73f, h * 0.58f, w * 0.76f, h * 0.62f, w * 0.83f, h * 0.70f)
+            close()
+        }
+        drawPath(bell, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(
+            color = color,
+            start = Offset(w * 0.50f, h * 0.20f),
+            end = Offset(w * 0.50f, h * 0.14f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+        drawArc(
+            color = color,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.38f, h * 0.70f),
+            size = Size(w * 0.24f, h * 0.18f),
+            style = Stroke(width = sw, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** Four-point sparkle used for the Agent Access entry point. */
+@Composable
+fun AgentIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val spark = Path().apply {
+            moveTo(w * 0.50f, h * 0.08f)
+            lineTo(w * 0.60f, h * 0.40f)
+            lineTo(w * 0.92f, h * 0.50f)
+            lineTo(w * 0.60f, h * 0.60f)
+            lineTo(w * 0.50f, h * 0.92f)
+            lineTo(w * 0.40f, h * 0.60f)
+            lineTo(w * 0.08f, h * 0.50f)
+            lineTo(w * 0.40f, h * 0.40f)
+            close()
+        }
+        drawPath(spark, color = color)
+        drawCircle(color = color.copy(alpha = 0.85f), radius = 1.6.dp.toPx(), center = Offset(w * 0.82f, h * 0.20f))
+    }
+}

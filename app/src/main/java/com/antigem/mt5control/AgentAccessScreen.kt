@@ -1,0 +1,858 @@
+package com.antigem.mt5control
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private data class AgentEndpoint(
+    val method: String,
+    val path: String,
+    val description: String,
+)
+
+private val AGENT_ENDPOINTS = listOf(
+    AgentEndpoint("GET", "/v1/health", "Public health check (no token needed)"),
+    AgentEndpoint("GET", "/v1/status", "Desk, bots and experts overview"),
+    AgentEndpoint("GET", "/v1/state", "Live EA snapshot, positions and quotes"),
+    AgentEndpoint("GET", "/v1/accounts", "Broker profiles and active account"),
+    AgentEndpoint("POST", "/v1/accounts", "Save or update a broker profile"),
+    AgentEndpoint("POST", "/v1/accounts/switch", "Switch the active broker profile"),
+    AgentEndpoint("DELETE", "/v1/accounts/{id}", "Remove a saved broker profile"),
+    AgentEndpoint("GET", "/v1/bots", "Saved bots and active run"),
+    AgentEndpoint("POST", "/v1/bots", "Create a bot from a template or expert"),
+    AgentEndpoint("POST", "/v1/bots/{id}/start", "Start a bot (compile + attach)"),
+    AgentEndpoint("POST", "/v1/bots/{id}/stop", "Stop the active bot and pause entries"),
+    AgentEndpoint("GET", "/v1/experts", "List built-in and custom experts"),
+    AgentEndpoint("PUT", "/v1/experts/{name}", "Upload MQL5 expert source"),
+    AgentEndpoint("POST", "/v1/experts/{name}/compile", "Queue a compile job"),
+    AgentEndpoint("POST", "/v1/experts/{name}/backtest", "Queue a Strategy Tester backtest"),
+    AgentEndpoint("GET", "/v1/jobs/{id}", "Poll job state, logs and report"),
+    AgentEndpoint("GET", "/v1/notifications", "Poll the alert inbox since an id"),
+    AgentEndpoint("POST", "/v1/control/pause", "Pause or resume new entries"),
+    AgentEndpoint("POST", "/v1/control/kill-switch", "Engage or release the kill switch"),
+    AgentEndpoint("GET", "/v1/guide", "Markdown agent guide"),
+    AgentEndpoint("GET", "/v1/openapi.json", "OpenAPI 3.1 schema"),
+)
+
+@Composable
+fun AgentAccessScreen(
+    onBack: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val mt = MaterialTheme.mtColors
+    val status by AgentApiServer.state.collectAsState()
+    var showToken by remember { mutableStateOf(false) }
+    var showRotateConfirm by remember { mutableStateOf(false) }
+    val prompt = remember(status.token, status.lanUrl, status.localUrl, status.lanEnabled) {
+        AgentApiServer.agentPrompt(context)
+    }
+
+    val copyText: (String, String) -> Unit = { label, text ->
+        try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+            onShowMessage("Copied $label")
+        } catch (_: Exception) {
+            onShowMessage("Could not copy $label")
+        }
+    }
+
+    val statusColor = when {
+        !status.enabled -> CrimsonPalette.TextMuted
+        status.error != null -> CrimsonPalette.LossRed
+        status.running -> CrimsonPalette.SuccessGreen
+        else -> CrimsonPalette.Amber
+    }
+    val statusLabel = when {
+        !status.enabled -> "DISABLED"
+        status.error != null -> "ERROR"
+        status.running -> "RUNNING"
+        else -> "STOPPED"
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .crimsonBackdrop()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color(0xCC16161F),
+                border = BorderStroke(1.dp, mt.glassBorder),
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onBack),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    CloseXIcon(color = mt.ink, size = 17.dp)
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "AGENT API",
+                    style = MtType.labelEyebrow,
+                    color = mt.secondaryDeep,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Agent Access",
+                    style = MtType.headlineMd,
+                    color = mt.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = statusColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(statusColor),
+                    )
+                    Text(
+                        text = statusLabel,
+                        style = MtType.labelChip,
+                        color = statusColor,
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // ---- Status hero ----
+            item {
+                GlassCard(
+                    cornerRadius = 22.dp,
+                    accentGlow = status.running && status.enabled,
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (status.running) CrimsonPalette.Ember.copy(alpha = 0.16f)
+                                    else Color(0xFF1B1B26),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AgentIcon(
+                                color = if (status.running) CrimsonPalette.Ember else mt.ink2,
+                                size = 22.dp,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "CrimsonDesk Agent API",
+                                style = MtType.titleMd,
+                                color = mt.ink,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Token-protected JSON API for external AI agents on port ${status.port}.",
+                                style = MtType.bodySm,
+                                color = mt.ink2,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    AgentUrlRow(
+                        label = "LOCAL URL",
+                        url = status.localUrl,
+                        onCopy = { copyText("local URL", status.localUrl) },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val lanUrl = status.lanUrl
+                    if (status.lanEnabled && lanUrl != null) {
+                        AgentUrlRow(
+                            label = "LAN URL",
+                            url = lanUrl,
+                            accent = CrimsonPalette.Amber,
+                            onCopy = { copyText("LAN URL", lanUrl) },
+                        )
+                    } else if (status.lanEnabled) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(11.dp),
+                            color = CrimsonPalette.Amber.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, CrimsonPalette.Amber.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                text = "LAN access is on, but no Wi-Fi/Ethernet address was found. Connect to a network and toggle LAN off and on.",
+                                style = MtType.caption,
+                                color = mt.onWarningContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(11.dp),
+                            color = Color(0xFF101017),
+                            border = BorderStroke(1.dp, mt.divider),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                LockIcon(color = mt.ink3, size = 13.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Loopback only — external devices cannot connect.",
+                                    style = MtType.caption,
+                                    color = mt.ink2,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(11.dp),
+                            color = Color(0xFF101017),
+                            border = BorderStroke(1.dp, mt.divider),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Text(
+                                    text = "REQUESTS SERVED",
+                                    style = MtType.labelEyebrow,
+                                    color = mt.ink3,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = fmtInt(status.requestsServed),
+                                    style = MtType.numericSm.copy(fontWeight = FontWeight.Medium),
+                                    color = mt.ink,
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(11.dp),
+                            color = Color(0xFF101017),
+                            border = BorderStroke(1.dp, mt.divider),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Text(
+                                    text = "LAST REQUEST",
+                                    style = MtType.labelEyebrow,
+                                    color = mt.ink3,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (status.lastRequestAt > 0L) {
+                                        fmtRelative((System.currentTimeMillis() - status.lastRequestAt).coerceAtLeast(0L))
+                                    } else {
+                                        "—"
+                                    },
+                                    style = MtType.numericSm.copy(fontWeight = FontWeight.Medium),
+                                    color = mt.ink,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    val error = status.error
+                    if (!error.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = CrimsonPalette.LossRed.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.4f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 15.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "SERVER ERROR",
+                                        style = MtType.labelEyebrow,
+                                        color = CrimsonPalette.LossRed,
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = error,
+                                        style = MtType.bodySm,
+                                        color = mt.onLossContainer,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Controls ----
+            item {
+                GlassCard(
+                    cornerRadius = 20.dp,
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    Text(
+                        text = "ACCESS CONTROLS",
+                        style = MtType.labelEyebrow,
+                        color = mt.secondaryDeep,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    AgentToggleRow(
+                        title = "Enable Agent API",
+                        subtitle = if (status.enabled) "Accepting authenticated requests on port ${status.port}."
+                        else "Server stopped. Agents cannot connect.",
+                        checked = status.enabled,
+                        onCheckedChange = { enabled ->
+                            AgentApiServer.setEnabled(context, enabled)
+                            onShowMessage(if (enabled) "Agent API enabled" else "Agent API disabled")
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    AgentToggleRow(
+                        title = "Allow LAN access",
+                        subtitle = if (status.lanEnabled) "Bound to all interfaces — reachable from your network."
+                        else "Bound to 127.0.0.1 only.",
+                        checked = status.lanEnabled,
+                        onCheckedChange = { enabled ->
+                            AgentApiServer.setLanEnabled(context, enabled)
+                            onShowMessage(
+                                if (enabled) "LAN access enabled — only use trusted networks"
+                                else "LAN access disabled",
+                            )
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = CrimsonPalette.Amber.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, CrimsonPalette.Amber.copy(alpha = 0.35f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            AlertTriangleIcon(color = CrimsonPalette.Amber, size = 15.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Caution: LAN access lets any device on your Wi-Fi/LAN reach the Agent API. " +
+                                    "Anyone holding the token can read live state, upload experts and start or stop bots. " +
+                                    "Enable it only on a trusted network and rotate the token if it leaks.",
+                                style = MtType.bodySm,
+                                color = mt.onWarningContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---- Token ----
+            item {
+                GlassCard(
+                    cornerRadius = 20.dp,
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "BEARER TOKEN",
+                            style = MtType.labelEyebrow,
+                            color = mt.secondaryDeep,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ShieldIcon(color = mt.ink3, size = 15.dp)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = mt.logBackground,
+                        border = BorderStroke(1.dp, mt.divider),
+                    ) {
+                        Text(
+                            text = if (status.token.isEmpty()) "—" else if (showToken) status.token else maskAgentToken(status.token),
+                            style = MtType.numericXs.copy(fontSize = 12.sp),
+                            color = mt.logAccent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { showToken = !showToken },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, mt.outlineStrong),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text(
+                                text = if (showToken) "Hide" else "Show",
+                                style = MtType.buttonMd,
+                                color = mt.ink,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { copyText("API token", status.token) },
+                            enabled = status.token.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, mt.outlineStrong),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            CopyIcon(color = mt.logOk, size = 14.dp)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Copy", style = MtType.buttonMd, color = mt.logOk)
+                        }
+                        OutlinedButton(
+                            onClick = { showRotateConfirm = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.5f)),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text(
+                                text = "Rotate",
+                                style = MtType.buttonMd,
+                                color = CrimsonPalette.LossRed,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Send it as Authorization: Bearer <token> or X-API-Key: <token>. " +
+                            "Every /v1 route except GET /v1/health requires the token.",
+                        style = MtType.caption,
+                        color = mt.ink3,
+                    )
+                }
+            }
+
+            // ---- Agent prompt ----
+            item {
+                GlassCard(
+                    cornerRadius = 20.dp,
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "AGENT PROMPT",
+                                style = MtType.labelEyebrow,
+                                color = mt.secondaryDeep,
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Paste into your AI agent to connect it",
+                                style = MtType.titleMd,
+                                color = mt.ink,
+                            )
+                        }
+                        Button(
+                            onClick = { copyText("agent prompt", prompt) },
+                            modifier = Modifier.height(36.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CrimsonPalette.Crimson,
+                                contentColor = Color.White,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            CopyIcon(color = Color.White, size = 14.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Copy prompt", style = MtType.buttonMd, color = Color.White, maxLines = 1)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 230.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = mt.logBackground,
+                        border = BorderStroke(1.dp, mt.divider),
+                    ) {
+                        Text(
+                            text = prompt,
+                            style = MtType.numericXs.copy(lineHeight = 17.sp),
+                            color = mt.logText,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Includes the base URL and token for this device. Start a new agent chat with it, then ask the agent to call GET /v1/status.",
+                        style = MtType.caption,
+                        color = mt.ink3,
+                    )
+                }
+            }
+
+            // ---- Endpoint quick reference ----
+            item {
+                GlassCard(
+                    cornerRadius = 20.dp,
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    Text(
+                        text = "ENDPOINT QUICK REFERENCE",
+                        style = MtType.labelEyebrow,
+                        color = mt.secondaryDeep,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "All responses are JSON with snake_case keys.",
+                        style = MtType.bodySm,
+                        color = mt.ink2,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AGENT_ENDPOINTS.forEach { ep ->
+                            AgentEndpointRow(ep)
+                        }
+                    }
+                }
+            }
+
+            // ---- Docs note ----
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xAA121218),
+                    border = BorderStroke(1.dp, mt.glassBorder),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "DOCUMENTATION",
+                            style = MtType.labelEyebrow,
+                            color = mt.secondaryDeep,
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = "The full guide and examples live in docs/AGENT_API.md in the repository. " +
+                                "The live OpenAPI 3.1 schema is served at /v1/openapi.json and the markdown guide at /v1/guide.",
+                            style = MtType.bodySm,
+                            color = mt.ink2,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = mt.logBackground,
+                                border = BorderStroke(1.dp, mt.divider),
+                            ) {
+                                Text(
+                                    text = "docs/AGENT_API.md",
+                                    style = MtType.numericXs,
+                                    color = mt.logAccent,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = mt.logBackground,
+                                border = BorderStroke(1.dp, mt.divider),
+                            ) {
+                                Text(
+                                    text = "${status.localUrl}/v1/openapi.json",
+                                    style = MtType.numericXs,
+                                    color = mt.logOk,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+    }
+
+    if (showRotateConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRotateConfirm = false },
+            containerColor = CrimsonPalette.GlassSurfaceSolid,
+            titleContentColor = CrimsonPalette.TextPrimary,
+            textContentColor = CrimsonPalette.TextSecondary,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Rotate API token?",
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text("A new token is generated immediately. Any agent still using the old token will be rejected until you paste the new prompt.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRotateConfirm = false
+                        AgentApiServer.rotateToken(context)
+                        showToken = true
+                        onShowMessage("Token rotated — copy the new token")
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonPalette.LossRed,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("Rotate token", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRotateConfirm = false }) {
+                    Text("Cancel", color = CrimsonPalette.Ember)
+                }
+            },
+        )
+    }
+}
+
+private fun maskAgentToken(token: String): String {
+    if (token.isEmpty()) return "—"
+    if (token.length <= 8) return "•".repeat(token.length)
+    return token.take(4) + "•".repeat(12) + token.takeLast(4)
+}
+
+@Composable
+private fun AgentUrlRow(
+    label: String,
+    url: String,
+    accent: Color = CrimsonPalette.Ember,
+    onCopy: () -> Unit,
+) {
+    val mt = MaterialTheme.mtColors
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = mt.logBackground,
+        border = BorderStroke(1.dp, mt.divider),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MtType.labelEyebrow,
+                    color = mt.ink3,
+                )
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = url,
+                    style = MtType.numericXs.copy(fontSize = 12.sp),
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(
+                onClick = onCopy,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                CopyIcon(color = mt.logOk, size = 14.dp)
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Copy", style = MtType.labelBadge, color = mt.logOk)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val mt = MaterialTheme.mtColors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MtType.bodyLg.copy(fontWeight = FontWeight.SemiBold),
+                color = mt.ink,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MtType.bodySm,
+                color = mt.ink3,
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = CrimsonPalette.Crimson,
+                uncheckedThumbColor = CrimsonPalette.TextSecondary,
+                uncheckedTrackColor = Color(0xFF232330),
+                uncheckedBorderColor = CrimsonPalette.GlassBorder,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun AgentEndpointRow(endpoint: AgentEndpoint) {
+    val mt = MaterialTheme.mtColors
+    val methodColor = when (endpoint.method) {
+        "GET" -> CrimsonPalette.SuccessGreen
+        "POST" -> CrimsonPalette.Ember
+        "PUT" -> CrimsonPalette.Amber
+        "DELETE" -> CrimsonPalette.LossRed
+        else -> mt.ink2
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = methodColor.copy(alpha = 0.13f),
+            border = BorderStroke(1.dp, methodColor.copy(alpha = 0.35f)),
+        ) {
+            Text(
+                text = endpoint.method,
+                style = MtType.labelChip.copy(fontSize = 9.sp),
+                color = methodColor,
+                modifier = Modifier
+                    .width(46.dp)
+                    .padding(vertical = 4.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+        Spacer(modifier = Modifier.width(9.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = endpoint.path,
+                style = MtType.numericXs.copy(fontSize = 11.5.sp),
+                color = mt.ink,
+            )
+            Spacer(modifier = Modifier.height(1.dp))
+            Text(
+                text = endpoint.description,
+                style = MtType.caption,
+                color = mt.ink3,
+            )
+        }
+    }
+}

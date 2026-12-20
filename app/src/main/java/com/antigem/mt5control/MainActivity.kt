@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +53,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ControlStore.init(applicationContext)
+        NotificationCenter.init(applicationContext)
+        VpsManager.init(applicationContext)
+        BotStore.init(applicationContext)
+        BotController.init(applicationContext)
+        AgentApiServer.init(applicationContext)
+        JobManager.startPolling(applicationContext)
         RuntimeManager.refreshStatus(applicationContext)
 
         val serviceIntent = Intent(this, BridgeService::class.java)
@@ -96,12 +104,27 @@ private fun Mt5ControlApp() {
     val flags by ControlStore.flags.collectAsState()
     val runtime by RuntimeManager.state.collectAsState()
     val updaterState by AppUpdater.state.collectAsState()
+    val notifLog by NotificationCenter.log.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     var activeTab by rememberSaveable { mutableStateOf(NavTab.DESK) }
     var showStopConfirm by remember { mutableStateOf(false) }
+    var overlay by rememberSaveable { mutableStateOf("") }
+    val unreadNotifications = notifLog.count { !it.read }
     val workspaceName = remember { RuntimeManager.getWorkspaceDir(context).name }
+
+    LaunchedEffect(Unit) {
+        NotificationCenter.init(context)
+        VpsManager.init(context)
+        BotStore.init(context)
+        BotController.init(context)
+        AgentApiServer.init(context)
+    }
+
+    BackHandler(enabled = overlay.isNotEmpty()) {
+        overlay = ""
+    }
 
     val showMessage: (String) -> Unit = { msg ->
         scope.launch {
@@ -124,6 +147,9 @@ private fun Mt5ControlApp() {
                         ui = ui,
                         flags = flags,
                         runtimeRunning = runtime.runtimeRunning,
+                        unreadCount = unreadNotifications,
+                        onOpenNotifications = { overlay = "notifications" },
+                        onOpenAgent = { overlay = "agent" },
                         onStopTerminal = { showStopConfirm = true },
                         onLaunchTerminal = {
                             if (runtime.runtimeRunning) {
@@ -182,9 +208,14 @@ private fun Mt5ControlApp() {
                     onShowMessage = showMessage,
                     modifier = contentModifier,
                 )
+                NavTab.BOTS -> BotsScreen(
+                    onShowMessage = showMessage,
+                    modifier = contentModifier,
+                )
                 NavTab.SETUP -> SetupScreen(
                     ui = ui,
                     onShowMessage = showMessage,
+                    onOpenAgent = { overlay = "agent" },
                     modifier = contentModifier,
                 )
                 NavTab.JOBS -> JobsScreen(
@@ -194,6 +225,20 @@ private fun Mt5ControlApp() {
                     modifier = contentModifier,
                 )
             }
+        }
+
+        if (overlay == "notifications") {
+            NotificationsScreen(
+                onBack = { overlay = "" },
+                onShowMessage = showMessage,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (overlay == "agent") {
+            AgentAccessScreen(
+                onBack = { overlay = "" },
+                onShowMessage = showMessage,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 

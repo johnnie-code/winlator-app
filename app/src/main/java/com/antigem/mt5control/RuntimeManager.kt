@@ -582,6 +582,8 @@ object RuntimeManager {
     fun launchVisualBacktest(context: Context): Boolean = launchMt5Terminal(context)
 
     fun shutdownRuntime(context: Context) {
+        val appCtx = context.applicationContext
+        VpsManager.onRuntimeUserStop(appCtx)
         XServerDisplayActivity.shutdownFromDesk()
         _state.update {
             it.copy(

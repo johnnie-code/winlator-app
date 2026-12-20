@@ -81,6 +81,7 @@ import kotlin.math.abs
 enum class NavTab(val label: String) {
     DESK("Desk"),
     MARKET("Market"),
+    BOTS("Bots"),
     JOBS("Jobs"),
     SETUP("Setup"),
 }
@@ -91,6 +92,9 @@ fun DaylightTopBar(
     flags: ControlFlags,
     subtitle: String? = null,
     runtimeRunning: Boolean = false,
+    unreadCount: Int = 0,
+    onOpenNotifications: (() -> Unit)? = null,
+    onOpenAgent: (() -> Unit)? = null,
     onStopTerminal: (() -> Unit)? = null,
     onLaunchTerminal: (() -> Unit)? = null,
 ) {
@@ -145,26 +149,84 @@ fun DaylightTopBar(
             }
             Spacer(modifier = Modifier.width(6.dp))
         }
-        if (onLaunchTerminal != null) {
+        if (onLaunchTerminal != null && !runtimeRunning) {
             Button(
                 onClick = onLaunchTerminal,
                 modifier = Modifier.height(30.dp),
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (runtimeRunning) CrimsonPalette.Ember else CrimsonPalette.Crimson,
+                    containerColor = CrimsonPalette.Crimson,
                     contentColor = Color.White,
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             ) {
                 Text(
-                    text = if (runtimeRunning) "Continue PC" else "Terminal",
+                    text = "Terminal",
                     style = MtType.labelBadge,
                     color = Color.White,
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
         }
+        if (onOpenNotifications != null) {
+            TopBarIconButton(
+                onClick = onOpenNotifications,
+                badgeCount = unreadCount,
+                contentDescription = "Notifications",
+            ) { tint -> BellIcon(color = tint, size = 18.dp) }
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        if (onOpenAgent != null) {
+            TopBarIconButton(
+                onClick = onOpenAgent,
+                badgeCount = 0,
+                contentDescription = "Agent access",
+            ) { tint -> AgentIcon(color = tint, size = 18.dp) }
+            Spacer(modifier = Modifier.width(6.dp))
+        }
         ConnectionBadge(online = ui.online, halted = isHalted)
+    }
+}
+
+@Composable
+private fun TopBarIconButton(
+    onClick: () -> Unit,
+    badgeCount: Int,
+    contentDescription: String,
+    icon: @Composable (tint: Color) -> Unit,
+) {
+    val mt = MaterialTheme.mtColors
+    Box {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = Color(0xFF171720),
+            border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+            modifier = Modifier
+                .size(34.dp)
+                .semantics { this.contentDescription = contentDescription },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                icon(if (badgeCount > 0) CrimsonPalette.Ember else mt.ink2)
+            }
+        }
+        if (badgeCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(CrimsonPalette.Crimson),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                    style = MtType.labelBadge.copy(fontSize = 8.sp),
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -299,6 +361,14 @@ fun SignalRail(
             items = listOf(sym, "$qCount QUOTES", "CHARTS & HISTORY")
             chipText = if (ui.online) "LIVE" else "IDLE"
         }
+        activeTab == NavTab.BOTS -> {
+            bg = Color(0xAA16121A)
+            fg = CrimsonPalette.Ember
+            sepColor = CrimsonPalette.Crimson
+            val templates = BotCatalog.templates.size
+            items = listOf("BOT FOUNDRY", "$templates TEMPLATES", "CONFIGURE & RUN")
+            chipText = "AUTO"
+        }
         activeTab == NavTab.JOBS -> {
             bg = Color(0xAA16121A)
             fg = Color(0xFFFDBA74)
@@ -396,7 +466,7 @@ fun DaylightBottomNav(
     onSelect: (NavTab) -> Unit,
 ) {
     val mt = MaterialTheme.mtColors
-    val tabs = listOf(NavTab.DESK, NavTab.MARKET, NavTab.JOBS, NavTab.SETUP)
+    val tabs = listOf(NavTab.DESK, NavTab.MARKET, NavTab.BOTS, NavTab.JOBS, NavTab.SETUP)
     val pillBrush = Brush.horizontalGradient(
         colors = listOf(CrimsonPalette.Crimson, CrimsonPalette.Ember),
     )
@@ -443,18 +513,19 @@ fun DaylightBottomNav(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             when (tab) {
-                                NavTab.DESK -> DeskGridIcon(color = fg, size = 16.dp)
-                                NavTab.MARKET -> MarketChartIcon(color = fg, size = 16.dp)
-                                NavTab.JOBS -> JobsDocIcon(color = fg, size = 16.dp)
-                                NavTab.SETUP -> SetupChecklistIcon(color = fg, size = 16.dp)
+                                NavTab.DESK -> DeskGridIcon(color = fg, size = 15.dp)
+                                NavTab.MARKET -> MarketChartIcon(color = fg, size = 15.dp)
+                                NavTab.BOTS -> BotIcon(color = fg, size = 15.dp)
+                                NavTab.JOBS -> JobsDocIcon(color = fg, size = 15.dp)
+                                NavTab.SETUP -> SetupChecklistIcon(color = fg, size = 15.dp)
                             }
                             Text(
                                 text = tab.label,
                                 style = MtType.bodySm.copy(
-                                    fontSize = 12.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 ),
                                 color = fg,

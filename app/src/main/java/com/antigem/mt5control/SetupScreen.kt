@@ -98,6 +98,7 @@ private val BROKER_INSTALLERS = listOf(
 fun SetupScreen(
     ui: UiState,
     onShowMessage: (String) -> Unit,
+    onOpenAgent: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -312,6 +313,63 @@ fun SetupScreen(
                                     )
                                 },
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            VpsCard(onShowMessage = onShowMessage)
+        }
+
+        if (onOpenAgent != null) {
+            item {
+                val apiStatus by AgentApiServer.state.collectAsState()
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 20.dp,
+                    accentGlow = apiStatus.running,
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "AGENT API",
+                                style = MtType.labelEyebrow,
+                                color = mt.secondaryDeep,
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Connect any AI or agent",
+                                style = MtType.titleMd,
+                                color = mt.ink,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (apiStatus.running) {
+                                    "Gateway live on ${apiStatus.localUrl.removePrefix("http://")}"
+                                } else {
+                                    "Token-protected endpoint for building, backtesting and running bots"
+                                },
+                                style = MtType.bodySm,
+                                color = mt.ink2,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = onOpenAgent,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CrimsonPalette.Crimson,
+                                contentColor = Color.White,
+                            ),
+                        ) {
+                            Text("Open", style = MtType.labelBadge, color = Color.White)
                         }
                     }
                 }

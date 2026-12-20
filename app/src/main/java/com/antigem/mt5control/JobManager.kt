@@ -90,7 +90,12 @@ object JobManager {
     private val _state = MutableStateFlow(JobsUiState())
     val state: StateFlow<JobsUiState> = _state.asStateFlow()
 
+    private val pollLock = Any()
     private var pollJob: Job? = null
+
+    private val inputKeyRegex = Regex("""^[A-Za-z_][A-Za-z0-9_]*$""")
+    // Only safe characters survive (no CR/LF/|/&/</>/^/%/! and no slash).
+    private val inputValueRegex = Regex("""^[A-Za-z0-9_.:+ -]+$""")
 
     fun getMt5CtlDir(context: Context): File =
         File(RuntimeManager.getWorkspaceDir(context), "mt5ctl").apply { mkdirs() }
@@ -104,18 +109,21 @@ object JobManager {
     fun startPolling(context: Context) {
         val appCtx = context.applicationContext
         refreshAll(appCtx)
-        if (pollJob?.isActive == true) return
-        pollJob = scope.launch {
-            while (isActive) {
-                refreshAll(appCtx)
-                delay(1500L)
+        synchronized(pollLock) {
+            if (pollJob?.isActive == true) return
+            pollJob = scope.launch {
+                while (isActive) {
+                    refreshAll(appCtx)
+                    delay(1500L)
+                }
             }
         }
     }
 
     fun stopPolling() {
-        pollJob?.cancel()
-        pollJob = null
+        // Polling is app-lifetime: the background service and BotController rely on
+        // job updates even after JobsScreen leaves composition. The single loop
+        // started by startPolling keeps running.
     }
 
     fun selectJob(jobId: String?) {
@@ -190,6 +198,30 @@ object JobManager {
         }
     }
 
+    fun upsertExpertSource(context: Context, expertName: String, source: String): Result<ExpertEntry> {
+        val appCtx = context.applicationContext
+        val cleanName = sanitizeExpertName(expertName)
+        if (cleanName.equals("MT5Control", ignoreCase = true)) {
+            return Result.failure(IllegalStateException("Cannot overwrite the built-in MT5Control expert"))
+        }
+        if (source.isBlank()) {
+            return Result.failure(IllegalArgumentException("Expert source is empty"))
+        }
+        if (source.toByteArray(Charsets.UTF_8).size > 512 * 1024) {
+            return Result.failure(IllegalArgumentException("Expert source is too large (max 512 KB)"))
+        }
+        return try {
+            val libFile = File(getLibraryDir(appCtx), "$cleanName.mq5")
+            libFile.writeText(source)
+            copyToRuntimeExpertsDirs(appCtx, libFile, "$cleanName.mq5")
+            refreshAll(appCtx)
+            Result.success(ExpertEntry(name = cleanName, file = libFile, isBuiltIn = false))
+        } catch (e: Exception) {
+            _state.update { it.copy(lastError = "Save failed: ${e.message}") }
+            Result.failure(e)
+        }
+    }
+
     fun submitCompileJob(context: Context, expertName: String): Result<Mt5Job> {
         val appCtx = context.applicationContext
         val cleanName = sanitizeExpertName(expertName)
@@ -236,6 +268,7 @@ object JobManager {
         currency: String,
         leverage: String,
         visual: Boolean,
+        inputs: Map<String, String> = emptyMap(),
     ): Result<Mt5Job> {
         val appCtx = context.applicationContext
         val cleanName = sanitizeExpertName(expertName)
@@ -265,6 +298,7 @@ object JobManager {
             appendLine("created_at=$ts")
         }
         File(jobDir, "request.txt").writeText(request)
+        if (inputs.isNotEmpty()) writeInputsFile(jobDir, inputs)
 
         refreshAll(appCtx)
         selectJob(jobId)
@@ -289,6 +323,7 @@ object JobManager {
         expertName: String,
         symbol: String,
         period: String,
+        inputs: Map<String, String> = emptyMap(),
     ): Result<Mt5Job> {
         val appCtx = context.applicationContext
         val cleanName = sanitizeExpertName(expertName)
@@ -304,6 +339,7 @@ object JobManager {
             appendLine("created_at=$ts")
         }
         File(jobDir, "request.txt").writeText(request)
+        if (inputs.isNotEmpty()) writeInputsFile(jobDir, inputs)
 
         refreshAll(appCtx)
         selectJob(jobId)
@@ -623,6 +659,25 @@ object JobManager {
             }
         }
         return uri.lastPathSegment?.substringAfterLast('/')
+    }
+
+    private fun writeInputsFile(jobDir: File, inputs: Map<String, String>) {
+        val clean = mutableListOf<Pair<String, String>>()
+        for ((rawKey, rawValue) in inputs) {
+            val key = rawKey.trim()
+            if (!inputKeyRegex.matches(key)) continue
+            val value = rawValue.trim()
+            if (value.isEmpty() || value.length > 120) continue
+            if (!inputValueRegex.matches(value)) continue
+            clean.add(key to value)
+        }
+        if (clean.isEmpty()) return
+        val content = buildString {
+            for ((key, value) in clean) {
+                append(key).append('=').append(value).append("\r\n")
+            }
+        }
+        File(jobDir, "inputs.txt").writeText(content)
     }
 
     private fun sanitizeExpertName(raw: String): String {

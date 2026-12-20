@@ -19,14 +19,14 @@
 //|  install steps, inputs and control semantics.                    |
 //+------------------------------------------------------------------+
 #property copyright   "MT5 Lab"
-#property version     "1.00"
+#property version     "1.10"
 #property description "MT5Control - reports state to a local HTTP bridge and applies pause / kill switch / close-all commands."
 
 #include <Trade\Trade.mqh>
 
 //--- protocol / build constants -------------------------------------
 #define EA_NAME          "MT5Control"
-#define EA_VERSION       "1.0.0"
+#define EA_VERSION       "1.1.0"
 #define SCHEMA_VERSION   1
 #define WEB_TIMEOUT_MS   500     // WebRequest timeout, must stay short
 #define MAX_EVENTS       20      // protocol: max events per state batch
@@ -34,9 +34,24 @@
 #define NET_PRINT_MS     10000   // min gap between network prints (ms)
 #define NET_EVENT_MS     60000   // min gap between network warn events (ms)
 
+//--- strategy selector ----------------------------------------------
+enum ENUM_STRATEGY
+  {
+   STRAT_TREND     = 0,   // EMA Crossover
+   STRAT_BREAKOUT  = 1,   // Breakout (Donchian)
+   STRAT_REVERSION = 2    // RSI Mean Reversion
+  };
+
 //--- inputs ---------------------------------------------------------
 input string          InpSymbol           = "";            // Symbol (empty = chart symbol)
 input ENUM_TIMEFRAMES InpTimeframe        = PERIOD_M15;    // Signal timeframe
+input ENUM_STRATEGY   InpStrategy         = STRAT_TREND;   // Strategy
+input int             InpFastPeriod       = 9;             // Trend EMA fast period
+input int             InpSlowPeriod       = 21;            // Trend EMA slow period
+input int             InpBreakoutLookback = 20;            // Breakout channel lookback
+input int             InpRsiPeriod        = 14;            // Reversion RSI period
+input double          InpRsiOversold      = 30.0;          // Reversion oversold level
+input double          InpRsiOverbought    = 70.0;          // Reversion overbought level
 input double          InpLot              = 0.01;          // Fixed lot size
 input bool            InpUseRiskPercent   = false;         // Size positions by risk percent
 input double          InpRiskPercent      = 0.5;           // Risk per trade (% of balance)
@@ -57,8 +72,9 @@ int      g_digits        = 5;              // symbol digits
 double   g_point         = 0.0;            // symbol point size
 bool     g_symbol_ok     = false;          // symbol validated in OnInit
 
-int      g_h_ema_fast    = INVALID_HANDLE; // EMA(9) handle
-int      g_h_ema_slow    = INVALID_HANDLE; // EMA(21) handle
+int      g_h_ema_fast    = INVALID_HANDLE; // fast trend EMA handle
+int      g_h_ema_slow    = INVALID_HANDLE; // slow trend EMA handle
+int      g_h_rsi         = INVALID_HANDLE; // reversion RSI handle
 datetime g_last_bar      = 0;              // last processed bar open time
 long     g_ticks         = 0;              // OnTick counter (stats.ticks)
 
@@ -94,6 +110,84 @@ bool     g_spread_note_done  = false;      // one spread note per bar
 
 
 //+------------------------------------------------------------------+
+//| Strategy / handle validation helpers                             |
+//+------------------------------------------------------------------+
+string StrategyName()
+{
+   if(InpStrategy == STRAT_TREND)
+      return("Trend (EMA" + IntegerToString(InpFastPeriod) + "/EMA" + IntegerToString(InpSlowPeriod) + ")");
+   if(InpStrategy == STRAT_BREAKOUT)
+      return("Breakout (" + IntegerToString(InpBreakoutLookback) + "-bar)");
+   if(InpStrategy == STRAT_REVERSION)
+      return("Mean Reversion (RSI" + IntegerToString(InpRsiPeriod) + ")");
+   return("Unknown");
+}
+
+
+void ReleaseIndicatorHandles()
+{
+   if(g_h_ema_fast != INVALID_HANDLE)
+      IndicatorRelease(g_h_ema_fast);
+   if(g_h_ema_slow != INVALID_HANDLE)
+      IndicatorRelease(g_h_ema_slow);
+   if(g_h_rsi != INVALID_HANDLE)
+      IndicatorRelease(g_h_rsi);
+   g_h_ema_fast = INVALID_HANDLE;
+   g_h_ema_slow = INVALID_HANDLE;
+   g_h_rsi      = INVALID_HANDLE;
+}
+
+
+bool ValidateStrategyInputs()
+{
+   if(InpStrategy != STRAT_TREND && InpStrategy != STRAT_BREAKOUT && InpStrategy != STRAT_REVERSION)
+   {
+      Print("MT5Control: invalid InpStrategy value ", (int)InpStrategy,
+            " (expected STRAT_TREND=0, STRAT_BREAKOUT=1 or STRAT_REVERSION=2). EA stopped.");
+      return(false);
+   }
+
+   if(InpStrategy == STRAT_TREND)
+   {
+      if(InpFastPeriod <= 0 || InpSlowPeriod <= 0)
+      {
+         Print("MT5Control: InpFastPeriod and InpSlowPeriod must be > 0. EA stopped.");
+         return(false);
+      }
+      if(InpFastPeriod == InpSlowPeriod)
+      {
+         Print("MT5Control: InpFastPeriod and InpSlowPeriod must differ (both are ",
+               InpFastPeriod, "). EA stopped.");
+         return(false);
+      }
+   }
+   else if(InpStrategy == STRAT_BREAKOUT)
+   {
+      if(InpBreakoutLookback < 2)
+      {
+         Print("MT5Control: InpBreakoutLookback must be >= 2. EA stopped.");
+         return(false);
+      }
+   }
+   else if(InpStrategy == STRAT_REVERSION)
+   {
+      if(InpRsiPeriod < 2)
+      {
+         Print("MT5Control: InpRsiPeriod must be >= 2. EA stopped.");
+         return(false);
+      }
+      if(!(InpRsiOversold > 0.0 && InpRsiOversold < InpRsiOverbought && InpRsiOverbought < 100.0))
+      {
+         Print("MT5Control: RSI levels must satisfy 0 < InpRsiOversold < InpRsiOverbought < 100 (got ",
+               DoubleToString(InpRsiOversold, 1), " / ", DoubleToString(InpRsiOverbought, 1), "). EA stopped.");
+         return(false);
+      }
+   }
+   return(true);
+}
+
+
+//+------------------------------------------------------------------+
 //| Expert initialization                                            |
 //+------------------------------------------------------------------+
 int OnInit()
@@ -110,6 +204,10 @@ int OnInit()
       Print("MT5Control: InpControlUrl is empty. Set it to the bridge base URL, e.g. http://127.0.0.1:8765");
       return(INIT_PARAMETERS_INCORRECT);
    }
+
+   //--- strategy input validation (fail before creating any handles)
+   if(!ValidateStrategyInputs())
+      return(INIT_PARAMETERS_INCORRECT);
 
    //--- resolve and validate the symbol (broker names differ: suffixes,
    //--- Deriv "frxEURUSD", synthetic indices, ...)
@@ -162,19 +260,27 @@ int OnInit()
    g_trade.SetAsyncMode(false);
    g_trade.LogLevel(LOG_LEVEL_ERRORS);         // keep the journal quiet on expected failures
 
-   //--- indicator handles
-   g_h_ema_fast = iMA(g_symbol, InpTimeframe, 9, 0, MODE_EMA, PRICE_CLOSE);
-   g_h_ema_slow = iMA(g_symbol, InpTimeframe, 21, 0, MODE_EMA, PRICE_CLOSE);
-   if(g_h_ema_fast == INVALID_HANDLE || g_h_ema_slow == INVALID_HANDLE)
+   //--- indicator handles (only for the selected strategy)
+   if(InpStrategy == STRAT_TREND)
    {
-      Print("MT5Control: failed to create EMA handles (error ", GetLastError(), "). EA stopped.");
-      if(g_h_ema_fast != INVALID_HANDLE)
-         IndicatorRelease(g_h_ema_fast);
-      if(g_h_ema_slow != INVALID_HANDLE)
-         IndicatorRelease(g_h_ema_slow);
-      g_h_ema_fast = INVALID_HANDLE;
-      g_h_ema_slow = INVALID_HANDLE;
-      return(INIT_FAILED);
+      g_h_ema_fast = iMA(g_symbol, InpTimeframe, InpFastPeriod, 0, MODE_EMA, PRICE_CLOSE);
+      g_h_ema_slow = iMA(g_symbol, InpTimeframe, InpSlowPeriod, 0, MODE_EMA, PRICE_CLOSE);
+      if(g_h_ema_fast == INVALID_HANDLE || g_h_ema_slow == INVALID_HANDLE)
+      {
+         Print("MT5Control: failed to create EMA handles (error ", GetLastError(), "). EA stopped.");
+         ReleaseIndicatorHandles();
+         return(INIT_FAILED);
+      }
+   }
+   else if(InpStrategy == STRAT_REVERSION)
+   {
+      g_h_rsi = iRSI(g_symbol, InpTimeframe, InpRsiPeriod, PRICE_CLOSE);
+      if(g_h_rsi == INVALID_HANDLE)
+      {
+         Print("MT5Control: failed to create RSI handle (error ", GetLastError(), "). EA stopped.");
+         ReleaseIndicatorHandles();
+         return(INIT_FAILED);
+      }
    }
 
    //--- restore the last applied close-all sequence and action id from the terminal's
@@ -190,22 +296,18 @@ int OnInit()
    if(!EventSetTimer(secs))
    {
       Print("MT5Control: EventSetTimer(", secs, ") failed (error ", GetLastError(), "). EA stopped.");
-      if(g_h_ema_fast != INVALID_HANDLE)
-         IndicatorRelease(g_h_ema_fast);
-      if(g_h_ema_slow != INVALID_HANDLE)
-         IndicatorRelease(g_h_ema_slow);
-      g_h_ema_fast = INVALID_HANDLE;
-      g_h_ema_slow = INVALID_HANDLE;
+      ReleaseIndicatorHandles();
       return(INIT_FAILED);
    }
    g_symbol_ok = true;
 
    //--- start-up event + journal summary
    AddEvent("info", "EA started: " + g_symbol + " " + EnumToString(InpTimeframe) +
+                    " strategy=" + StrategyName() +
                     " v" + EA_VERSION + " server=" + AccountInfoString(ACCOUNT_SERVER));
 
    Print("MT5Control v", EA_VERSION, " started | symbol=", g_symbol,
-         " tf=", EnumToString(InpTimeframe), " magic=", InpMagic,
+         " tf=", EnumToString(InpTimeframe), " strategy=", StrategyName(), " magic=", InpMagic,
          " push=", secs, "s url=", g_base_url);
    Print("MT5Control: account ", AccountInfoInteger(ACCOUNT_LOGIN),
          " on ", AccountInfoString(ACCOUNT_SERVER),
@@ -226,10 +328,7 @@ void OnDeinit(const int reason)
 {
    EventKillTimer();
 
-   if(g_h_ema_fast != INVALID_HANDLE)
-      IndicatorRelease(g_h_ema_fast);
-   if(g_h_ema_slow != INVALID_HANDLE)
-      IndicatorRelease(g_h_ema_slow);
+   ReleaseIndicatorHandles();
 
    //--- best effort final state push (short timeout inside HttpRequestRaw)
    if(g_symbol_ok)
@@ -661,33 +760,100 @@ bool TryCloseAllEaPositions(const bool announce)
 
 
 //+------------------------------------------------------------------+
-//| Starter strategy: EMA(9) / EMA(21) cross on closed bars.         |
-//| Buy when EMA9 crosses above EMA21, sell when it crosses below.   |
-//| Flat only - no pyramiding, no hedging, no reversal logic.        |
+//| Strategy dispatch on closed bars.                               |
+//| All strategies are flat-only - no pyramiding, hedging/reversal.  |
 //+------------------------------------------------------------------+
 void EvaluateSignal()
 {
-   double fast[];
-   double slow[];
-   ArraySetAsSeries(fast, true);
-   ArraySetAsSeries(slow, true);
+   bool   has_signal = false;
+   bool   is_buy     = false;
+   string reason     = "";
 
-   //--- index 0 = forming bar, 1 = last closed bar, 2 = one before that
-   int got_fast = CopyBuffer(g_h_ema_fast, 0, 0, 3, fast);
-   int got_slow = CopyBuffer(g_h_ema_slow, 0, 0, 3, slow);
-   if(got_fast < 3 || got_slow < 3)
-      return;   // indicator not ready yet
+   if(InpStrategy == STRAT_TREND)
+   {
+      double fast[];
+      double slow[];
+      ArraySetAsSeries(fast, true);
+      ArraySetAsSeries(slow, true);
 
-   bool cross_up   = (fast[2] <= slow[2] && fast[1] > slow[1]);
-   bool cross_down = (fast[2] >= slow[2] && fast[1] < slow[1]);
-   if(!cross_up && !cross_down)
+      //--- index 0 = forming bar, 1 = last closed bar, 2 = one before that
+      int got_fast = CopyBuffer(g_h_ema_fast, 0, 0, 3, fast);
+      int got_slow = CopyBuffer(g_h_ema_slow, 0, 0, 3, slow);
+      if(got_fast < 3 || got_slow < 3)
+         return;   // indicator not ready yet
+
+      bool cross_up   = (fast[2] <= slow[2] && fast[1] > slow[1]);
+      bool cross_down = (fast[2] >= slow[2] && fast[1] < slow[1]);
+      if(cross_up || cross_down)
+      {
+         has_signal = true;
+         is_buy     = cross_up;
+         reason     = "EMA" + IntegerToString(InpFastPeriod) +
+                      (cross_up ? " crossed above EMA" : " crossed below EMA") +
+                      IntegerToString(InpSlowPeriod);
+      }
+   }
+   else if(InpStrategy == STRAT_BREAKOUT)
+   {
+      int need = InpBreakoutLookback + 2;
+      double highs[];
+      double lows[];
+      double closes[];
+      ArraySetAsSeries(highs, true);
+      ArraySetAsSeries(lows, true);
+      ArraySetAsSeries(closes, true);
+
+      int got_high  = CopyHigh(g_symbol, InpTimeframe, 0, need, highs);
+      int got_low   = CopyLow(g_symbol, InpTimeframe, 0, need, lows);
+      int got_close = CopyClose(g_symbol, InpTimeframe, 0, need, closes);
+      if(got_high < need || got_low < need || got_close < need)
+         return;   // history not ready yet
+
+      //--- Donchian channel from closed bars 2..lookback+1
+      double highest = highs[2];
+      double lowest  = lows[2];
+      for(int i = 3; i <= InpBreakoutLookback + 1; i++)
+      {
+         if(highs[i] > highest) highest = highs[i];
+         if(lows[i] < lowest)   lowest  = lows[i];
+      }
+
+      bool broke_up   = (closes[1] > highest);
+      bool broke_down = (closes[1] < lowest);
+      if(broke_up || broke_down)
+      {
+         has_signal = true;
+         is_buy     = broke_up;
+         reason     = IntegerToString(InpBreakoutLookback) + "-bar breakout " +
+                      (broke_up ? "high" : "low");
+      }
+   }
+   else if(InpStrategy == STRAT_REVERSION)
+   {
+      double rsi[];
+      ArraySetAsSeries(rsi, true);
+      int got_rsi = CopyBuffer(g_h_rsi, 0, 0, 3, rsi);
+      if(got_rsi < 3)
+         return;   // indicator not ready yet
+
+      bool cross_up   = (rsi[2] < InpRsiOversold && rsi[1] >= InpRsiOversold);
+      bool cross_down = (rsi[2] > InpRsiOverbought && rsi[1] <= InpRsiOverbought);
+      if(cross_up || cross_down)
+      {
+         has_signal = true;
+         is_buy     = cross_up;
+         reason     = "RSI" + IntegerToString(InpRsiPeriod) +
+                      (cross_up ? " recovered above " : " dropped below ") +
+                      DoubleToString(cross_up ? InpRsiOversold : InpRsiOverbought, 1);
+      }
+   }
+
+   if(!has_signal)
       return;
 
-   string action = cross_up ? "buy" : "sell";
-   string reason = cross_up ? "EMA9 crossed above EMA21" : "EMA9 crossed below EMA21";
-
-   double ref_price = cross_up ? SymbolInfoDouble(g_symbol, SYMBOL_ASK)
-                               : SymbolInfoDouble(g_symbol, SYMBOL_BID);
+   string action = is_buy ? "buy" : "sell";
+   double ref_price = is_buy ? SymbolInfoDouble(g_symbol, SYMBOL_ASK)
+                             : SymbolInfoDouble(g_symbol, SYMBOL_BID);
 
    g_sig_valid  = true;
    g_sig_ts     = EpochMsNow();
@@ -711,7 +877,7 @@ void EvaluateSignal()
    if(!SpreadOk())
       return;
 
-   OpenTrade(cross_up ? ORDER_TYPE_BUY : ORDER_TYPE_SELL);
+   OpenTrade(is_buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL);
 }
 
 

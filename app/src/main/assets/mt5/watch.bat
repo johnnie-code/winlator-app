@@ -38,6 +38,12 @@ if exist "%BASE%switch_account.req" (
     if exist "%BASE%switch_account.req" del /f /q "%BASE%switch_account.req" >nul 2>&1
     call :handle_switch_account
 )
+rem Stop-bot request written by the Android app: restart the terminal clean.
+if exist "%BASE%stop_bot.req" (
+    move /y "%BASE%stop_bot.req" "%BASE%stop_bot.last" >nul 2>&1
+    if exist "%BASE%stop_bot.req" del /f /q "%BASE%stop_bot.req" >nul 2>&1
+    call :handle_stop_bot
+)
 set "JOB="
 for /f "delims=" %%D in ('dir /b /ad /on "%JOBS_DIR%\job_*" 2^>nul') do (
     if not defined JOB (
@@ -287,6 +293,18 @@ call :start_terminal_normal
 ping -n 2 127.0.0.1 >nul
 exit /b 0
 
+rem ------------------------------------------------------------
+rem Stop-bot request: entries are paused in the app; restart the
+rem terminal using startup.ini so the next bot/attach starts clean.
+:handle_stop_bot
+echo [mt5ctl] stop bot requested - restarting terminal
+call :resolve_paths
+taskkill /IM terminal64.exe /F >nul 2>&1
+ping -n 3 127.0.0.1 >nul
+call :start_terminal_normal
+ping -n 2 127.0.0.1 >nul
+exit /b 0
+
 rem Start terminal in the background using startup.ini when present so the
 rem selected broker account auto-logs in. Used after switch/backtest.
 :start_terminal_normal
@@ -304,6 +322,23 @@ if not defined REQ_SYMBOL goto :err_missing_symbol
 if not defined REQ_PERIOD goto :err_missing_period
 echo [mt5ctl] attaching !REQ_EXPERT! on !REQ_SYMBOL! !REQ_PERIOD!
 call :write_status running attach "attaching !REQ_EXPERT! to !REQ_SYMBOL! !REQ_PERIOD!" "" "" ""
+if exist "%JOBDIR%\inputs.txt" (
+    if not defined MT5_DATA call :resolve_paths
+    if not defined MT5_DATA (
+        echo [mt5ctl] ERROR cannot install preset: MT5 data folder not detected
+        call :write_status error attach "cannot install preset: MT5 data folder not detected" "" "" ""
+        exit /b 0
+    )
+    set "PRESET_DIR=!MT5_DATA!\MQL5\Presets"
+    if not exist "!PRESET_DIR!" md "!PRESET_DIR!" >nul 2>&1
+    copy /y "%JOBDIR%\inputs.txt" "!PRESET_DIR!\!REQ_EXPERT!_!JOB!.set" >nul 2>&1
+    if errorlevel 1 (
+        echo [mt5ctl] ERROR could not install preset !REQ_EXPERT!_!JOB!.set
+        call :write_status error attach "cannot install preset" "" "" ""
+        exit /b 0
+    )
+    echo [mt5ctl] installed preset !REQ_EXPERT!_!JOB!.set
+)
 taskkill /IM terminal64.exe /F >nul 2>&1
 ping -n 2 127.0.0.1 >nul
 > "%JOBDIR%\attach.ini" (
@@ -311,6 +346,7 @@ ping -n 2 127.0.0.1 >nul
     echo(Expert=!REQ_EXPERT!
     echo(Symbol=!REQ_SYMBOL!
     echo(Period=!REQ_PERIOD!
+    if exist "%JOBDIR%\inputs.txt" echo(ExpertParameters=!REQ_EXPERT!_!JOB!.set
     echo([Experts]
     echo(Enabled=1
     echo(AllowDllImport=1
