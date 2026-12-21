@@ -105,6 +105,12 @@ class BridgeService : Service() {
         bindFailed = !srv.start()
         server = srv
 
+        try {
+            RelayClient.start(applicationContext)
+        } catch (e: Exception) {
+            Log.w(TAG, "Relay client start failed: ${e.message}")
+        }
+
         tickerJob = serviceScope.launch { tickerLoop() }
     }
 
@@ -128,6 +134,11 @@ class BridgeService : Service() {
         ControlStore.onPriceAlertTriggered = null
         tickerJob?.cancel()
         serviceScope.cancel()
+        try {
+            RelayClient.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "Relay client stop failed: ${e.message}")
+        }
         try {
             AgentApiServer.stop()
         } catch (e: Exception) {

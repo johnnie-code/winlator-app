@@ -32,6 +32,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -42,6 +44,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,9 +52,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 private data class AgentEndpoint(
     val method: String,
@@ -368,6 +379,14 @@ fun AgentAccessScreen(
                         }
                     }
                 }
+            }
+
+            // ---- Public relay (Render) ----
+            item {
+                PublicRelayCard(
+                    onShowMessage = onShowMessage,
+                    copyText = copyText,
+                )
             }
 
             // ---- Controls ----
@@ -715,6 +734,363 @@ fun AgentAccessScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun PublicRelayCard(
+    onShowMessage: (String) -> Unit,
+    copyText: (String, String) -> Unit,
+) {
+    val context = LocalContext.current
+    val mt = MaterialTheme.mtColors
+    val relayStatus by RelayClient.status.collectAsState()
+    val relayUrl = RelayConfig.relayUrl(context)
+    val enabled = RelayConfig.isEnabled(context)
+    val configured = RelayConfig.isConfigured(context)
+    val agentBase = RelayConfig.agentPublicBase(context)
+    val eaBase = RelayConfig.controlUrl(context)
+
+    var urlInput by remember(relayUrl) { mutableStateOf(relayUrl) }
+    var relayTokenInput by remember { mutableStateOf(RelayConfig.relayToken(context)) }
+    var bridgeTokenInput by remember { mutableStateOf(RelayConfig.bridgeToken(context)) }
+    var revealSecrets by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val statusColor = when {
+        !enabled -> CrimsonPalette.TextMuted
+        !configured -> CrimsonPalette.Amber
+        relayStatus.connected -> CrimsonPalette.SuccessGreen
+        else -> CrimsonPalette.LossRed
+    }
+    val statusLabel = when {
+        !enabled -> "DISABLED"
+        !configured -> "NOT CONFIGURED"
+        relayStatus.connected -> "CONNECTED"
+        else -> "OFFLINE"
+    }
+
+    GlassCard(
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "PUBLIC RELAY (RENDER)",
+                    style = MtType.labelEyebrow,
+                    color = mt.secondaryDeep,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "Public relay (Render)",
+                    style = MtType.titleMd,
+                    color = mt.ink,
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = statusColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(statusColor),
+                    )
+                    Text(
+                        text = statusLabel,
+                        style = MtType.labelChip,
+                        color = statusColor,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Lets cloud agents and remote MT5 terminals reach this phone through the Render relay.",
+            style = MtType.bodySm,
+            color = mt.ink2,
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+        AgentUrlRow(
+            label = "PUBLIC URL",
+            url = relayUrl,
+            onCopy = { copyText("public URL", relayUrl) },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        AgentUrlRow(
+            label = "AGENT API BASE (/v1)",
+            url = agentBase,
+            accent = CrimsonPalette.SuccessGreen,
+            onCopy = { copyText("agent API base", agentBase) },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        AgentUrlRow(
+            label = "MT5 EA BASE (/mt5)",
+            url = eaBase,
+            accent = CrimsonPalette.Amber,
+            onCopy = { copyText("MT5 EA base", eaBase) },
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+        AgentToggleRow(
+            title = "Enable public relay",
+            subtitle = when {
+                !enabled -> "Relay off. Agents must use the local URL."
+                !configured -> "Set a relay token below to connect the tunnel."
+                relayStatus.connected -> "Tunnel connected to the relay."
+                else -> "Tunnel connecting in the background."
+            },
+            checked = enabled,
+            onCheckedChange = { checked ->
+                RelayConfig.setEnabled(context, checked)
+                RelayClient.restart(context)
+                onShowMessage(if (checked) "Public relay enabled" else "Public relay disabled")
+            },
+        )
+
+        val relayError = relayStatus.lastError
+        if (!relayError.isNullOrBlank() && enabled && configured) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = CrimsonPalette.LossRed.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.4f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 15.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "RELAY ERROR",
+                            style = MtType.labelEyebrow,
+                            color = CrimsonPalette.LossRed,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = relayError,
+                            style = MtType.bodySm,
+                            color = mt.onLossContainer,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (relayStatus.lastSeenAt > 0L) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Last seen ${fmtRelative((System.currentTimeMillis() - relayStatus.lastSeenAt).coerceAtLeast(0L))}",
+                style = MtType.caption,
+                color = mt.ink3,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "RELAY SETTINGS",
+                style = MtType.labelEyebrow,
+                color = mt.secondaryDeep,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { revealSecrets = !revealSecrets },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = if (revealSecrets) "Hide" else "Show",
+                    style = MtType.labelBadge,
+                    color = mt.logOk,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        val visual = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation()
+        val fieldColors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = CrimsonPalette.Ember,
+            unfocusedBorderColor = CrimsonPalette.GlassBorder,
+            focusedTextColor = mt.ink,
+            unfocusedTextColor = mt.ink,
+            focusedLabelColor = CrimsonPalette.Ember,
+            unfocusedLabelColor = mt.ink3,
+        )
+        OutlinedTextField(
+            value = urlInput,
+            onValueChange = { urlInput = it },
+            label = { Text("Relay URL") },
+            singleLine = true,
+            visualTransformation = visual,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = relayTokenInput,
+            onValueChange = { relayTokenInput = it },
+            label = { Text("Relay token") },
+            singleLine = true,
+            visualTransformation = visual,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = bridgeTokenInput,
+            onValueChange = { bridgeTokenInput = it },
+            label = { Text("Bridge token (X-API-Key)") },
+            singleLine = true,
+            visualTransformation = visual,
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
+                    RelayConfig.setRelayUrl(context, urlInput)
+                    RelayConfig.setRelayToken(context, relayTokenInput)
+                    RelayConfig.setBridgeToken(context, bridgeTokenInput)
+                    urlInput = RelayConfig.relayUrl(context)
+                    relayTokenInput = RelayConfig.relayToken(context)
+                    bridgeTokenInput = RelayConfig.bridgeToken(context)
+                    RelayClient.restart(context)
+                    onShowMessage("Relay settings saved")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CrimsonPalette.Crimson,
+                    contentColor = Color.White,
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+            ) {
+                Text("Save", style = MtType.buttonMd, color = Color.White)
+            }
+            OutlinedButton(
+                onClick = {
+                    if (!testing) {
+                        testing = true
+                        testResult = null
+                        val base = RelayConfig.relayUrl(context)
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { probeRelayHealth(base) }
+                            testing = false
+                            testResult = result
+                        }
+                    }
+                },
+                enabled = !testing,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, mt.outlineStrong),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+            ) {
+                Text(
+                    text = if (testing) "Testing…" else "Test",
+                    style = MtType.buttonMd,
+                    color = mt.ink,
+                )
+            }
+        }
+
+        val result = testResult
+        if (result != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF101017),
+                border = BorderStroke(1.dp, mt.divider),
+            ) {
+                Text(
+                    text = result,
+                    style = MtType.caption,
+                    color = mt.ink2,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "The bridge token is shared with the MT5 EA as X-API-Key on /mt5/*. The relay token authenticates this phone's tunnel.",
+            style = MtType.caption,
+            color = mt.ink3,
+        )
+    }
+}
+
+private fun probeRelayHealth(baseUrl: String): String {
+    val url = try {
+        URL(baseUrl.trimEnd('/') + "/health")
+    } catch (e: Exception) {
+        return "Invalid relay URL: ${e.message ?: e.javaClass.simpleName}"
+    }
+    val conn = try {
+        url.openConnection() as HttpURLConnection
+    } catch (e: Exception) {
+        return "Unreachable: ${e.message ?: e.javaClass.simpleName}"
+    }
+    return try {
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 10_000
+        conn.requestMethod = "GET"
+        conn.useCaches = false
+        val code = conn.responseCode
+        val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        val obj = try {
+            JSONObject(text)
+        } catch (_: Exception) {
+            null
+        }
+        if (code == 200 && obj != null) {
+            val phoneConnected = obj.optBoolean("phoneConnected", false)
+            val phoneVersion = obj.optString("phoneVersion", "")
+            if (phoneConnected) {
+                "Relay reachable — phoneConnected: true" +
+                    if (phoneVersion.isNotBlank()) " (phone v$phoneVersion)" else ""
+            } else {
+                "Relay reachable — phoneConnected: false (app or tunnel offline)"
+            }
+        } else {
+            val err = obj?.optString("error")?.takeIf { it.isNotBlank() }
+            "Relay HTTP $code" + if (err != null) " ($err)" else ""
+        }
+    } catch (e: Exception) {
+        "Unreachable: ${e.message ?: e.javaClass.simpleName}"
+    } finally {
+        try {
+            conn.disconnect()
+        } catch (_: Exception) {
+        }
     }
 }
 

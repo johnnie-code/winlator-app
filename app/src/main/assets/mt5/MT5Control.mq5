@@ -7,11 +7,13 @@
 //|                                                                  |
 //|  IMPORTANT - WebRequest permission:                              |
 //|  Tools -> Options -> Expert Advisors ->                          |
-//|  "Allow WebRequest for listed URL" and add the bridge base URL,  |
-//|  e.g.  http://127.0.0.1:8765                                     |
+//|  "Allow WebRequest for listed URL" and add the bridge ORIGIN,    |
+//|  e.g.  https://crimsondesk-relay.onrender.com                    |
 //|  The Android app writes this allowlist into the terminal's       |
 //|  config/common.ini on the next launch, so manual entry is only   |
 //|  needed if the EA still logs error 4014.                         |
+//|  InpAuthToken must hold the relay's BRIDGE_TOKEN: it is sent as  |
+//|  X-API-Key on every request. Loopback (no token) still works.    |
 //|  Without this, every WebRequest() call fails with error 4014     |
 //|  and the EA will only trade locally (no reporting, no commands). |
 //|                                                                  |
@@ -26,7 +28,7 @@
 
 //--- protocol / build constants -------------------------------------
 #define EA_NAME          "MT5Control"
-#define EA_VERSION       "1.1.0"
+#define EA_VERSION       "1.1.1"
 #define SCHEMA_VERSION   1
 #define WEB_TIMEOUT_MS   500     // WebRequest timeout, must stay short
 #define MAX_EVENTS       20      // protocol: max events per state batch
@@ -59,7 +61,8 @@ input int             InpStopLossPoints   = 300;           // Stop loss (points,
 input int             InpTakeProfitPoints = 600;           // Take profit (points, 0 = none)
 input int             InpMaxSpreadPoints  = 30;            // Max spread for entries (points, 0 = no limit)
 input long            InpMagic            = 20261216;      // Magic number (tags this EA's positions)
-input string          InpControlUrl       = "http://127.0.0.1:8765"; // Bridge base URL
+input string          InpControlUrl       = "https://crimsondesk-relay.onrender.com/mt5"; // Bridge base URL (relay or http://127.0.0.1:8765)
+input string          InpAuthToken        = "";             // Bridge token (relay X-API-Key; empty = loopback)
 input int             InpPushSeconds      = 1;             // Push/poll interval (seconds)
 input bool            InpEnableTrading    = true;          // false = report and poll only
 
@@ -67,6 +70,7 @@ input bool            InpEnableTrading    = true;          // false = report and
 CTrade   g_trade;
 
 string   g_base_url      = "";             // InpControlUrl without trailing '/'
+string   g_auth_token    = "";             // InpAuthToken trimmed (sent as X-API-Key)
 string   g_symbol        = "";             // resolved trading symbol
 int      g_digits        = 5;              // symbol digits
 double   g_point         = 0.0;            // symbol point size
@@ -201,9 +205,16 @@ int OnInit()
 
    if(StringLen(g_base_url) == 0)
    {
-      Print("MT5Control: InpControlUrl is empty. Set it to the bridge base URL, e.g. http://127.0.0.1:8765");
+      Print("MT5Control: InpControlUrl is empty. Set it to the relay base URL ",
+            "(https://crimsondesk-relay.onrender.com/mt5) or the loopback bridge ",
+            "(http://127.0.0.1:8765)");
       return(INIT_PARAMETERS_INCORRECT);
    }
+
+   //--- bridge token: trimmed, never printed. Empty means loopback / open bridge.
+   g_auth_token = InpAuthToken;
+   StringTrimLeft(g_auth_token);
+   StringTrimRight(g_auth_token);
 
    //--- strategy input validation (fail before creating any handles)
    if(!ValidateStrategyInputs())
@@ -314,8 +325,10 @@ int OnInit()
          " currency=", AccountInfoString(ACCOUNT_CURRENCY));
    if(!InpEnableTrading)
       Print("MT5Control: InpEnableTrading=false -> new entries disabled; kill-switch/close-all commands still close positions.");
-   Print("MT5Control: make sure '", g_base_url,
+   Print("MT5Control: make sure the ORIGIN of '", g_base_url,
          "' is listed under Tools > Options > Expert Advisors > Allow WebRequest for listed URL.");
+   Print("MT5Control: bridge token ", (StringLen(g_auth_token) > 0 ? "set" : "empty"),
+         " -> X-API-Key header ", (StringLen(g_auth_token) > 0 ? "sent" : "omitted"));
 
    return(INIT_SUCCEEDED);
 }
@@ -577,6 +590,11 @@ int HttpRequestRaw(const string method, const string url, const string body, str
    string headers = "";  // request headers, filled with response headers
    string hdr     = "Content-Type: application/json\r\n";
 
+   //--- relay auth: X-API-Key is required on /mt5/* when a token is configured.
+   //--- Every header must be CRLF-terminated; the loopback bridge ignores it.
+   if(StringLen(g_auth_token) > 0)
+      hdr += "X-API-Key: " + g_auth_token + "\r\n";
+
    if(method == "POST")
    {
       int len = StringToCharArray(body, raw_body, 0, WHOLE_ARRAY, CP_UTF8);
@@ -617,9 +635,17 @@ void NetFailure(const int err)
       Print("MT5Control: WebRequest failed (error ", err, "). Bridge running? URL '",
             g_base_url, "' allowed in Tools > Options > Expert Advisors?");
       if(err == 4014)
-         Print("MT5Control: error 4014 = WebRequest not allowlisted. Add '", g_base_url,
-               "' under Tools > Options > Expert Advisors > Allow WebRequest for listed URL",
+      {
+         Print("MT5Control: error 4014 = WebRequest not allowlisted. Add the ORIGIN '",
+               "https://crimsondesk-relay.onrender.com' (relay) or 'http://127.0.0.1:8765' ",
+               "(loopback) under Tools > Options > Expert Advisors > Allow WebRequest for listed URL",
                " (the Android app auto-fixes this on the next terminal launch).");
+         Print("MT5Control: InpControlUrl is currently '", g_base_url,
+               "'. For the relay it must be https://crimsondesk-relay.onrender.com/mt5");
+      }
+      if(err == 401)
+         Print("MT5Control: error 401 = relay rejected the bridge token. Set InpAuthToken ",
+               "to the app's BRIDGE_TOKEN (Desk > Agent access).");
    }
 
    if(g_last_net_event_ms == 0 || now - g_last_net_event_ms >= NET_EVENT_MS)

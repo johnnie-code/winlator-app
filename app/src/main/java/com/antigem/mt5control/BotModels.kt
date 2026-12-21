@@ -54,8 +54,6 @@ data class BotTemplate(
 object BotCatalog {
     const val BUILTIN_EXPERT = "MT5Control"
 
-    private const val CONTROL_URL = "http://127.0.0.1:8765"
-
     private fun baseParams(
         strategy: String,
         fastPeriod: String = "9",
@@ -86,7 +84,7 @@ object BotCatalog {
         "InpMaxSpreadPoints" to maxSpreadPoints,
         "InpMagic" to magic,
         "InpEnableTrading" to "true",
-        "InpControlUrl" to CONTROL_URL,
+        // InpControlUrl / InpAuthToken are injected at start time from RelayConfig.
         "InpPushSeconds" to "1",
     )
 

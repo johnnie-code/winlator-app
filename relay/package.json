@@ -1,0 +1,17 @@
+{
+  "name": "crimsondesk-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Public relay for the CrimsonDesk agent API and MT5 bridge (phone dials out, relay forwards)",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "smoke": "node smoke.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

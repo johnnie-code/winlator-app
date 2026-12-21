@@ -251,7 +251,6 @@ object BotController {
     private const val KEY_RUN = "run"
     private const val POLL_INTERVAL_MS = 1000L
     private const val OVERALL_TIMEOUT_MS = 300_000L
-    private const val CONTROL_URL = "http://127.0.0.1:8765"
     private val PARAM_KEY_REGEX = Regex("""^[A-Za-z_][A-Za-z0-9_]*$""")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -392,10 +391,32 @@ object BotController {
             inputs["InpSymbol"] = symbol
             inputs["InpTimeframe"] = BotCatalog.timeframeValue(period)
             inputs["InpEnableTrading"] = "true"
-            inputs["InpControlUrl"] = CONTROL_URL
             inputs["InpPushSeconds"] = "1"
         } else {
             inputs.putAll(cleanParams)
+        }
+
+        // Bridge endpoint + token always come from RelayConfig (relay URL, or the
+        // loopback fallback when the relay is disabled). Overrides any saved value.
+        val controlUrl = if (RelayConfig.isEnabled(appCtx)) {
+            RelayConfig.controlUrl(appCtx).trim()
+        } else {
+            Mt5WebRequestAllowlist.BRIDGE_URL
+        }
+        if (controlUrl.isNotEmpty()) {
+            inputs["InpControlUrl"] = controlUrl
+        } else {
+            inputs.remove("InpControlUrl")
+        }
+        val bridgeToken = if (RelayConfig.isEnabled(appCtx)) {
+            RelayConfig.bridgeToken(appCtx).trim()
+        } else {
+            ""
+        }
+        if (bridgeToken.isNotEmpty()) {
+            inputs["InpAuthToken"] = bridgeToken
+        } else {
+            inputs.remove("InpAuthToken")
         }
 
         val compileResult = JobManager.submitCompileJob(appCtx, expertName)

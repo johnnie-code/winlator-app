@@ -6,22 +6,41 @@ CrimsonDesk runs a token-protected local HTTP API so any AI assistant or automat
 
 | Item | Value |
 | --- | --- |
-| Default base URL | `http://127.0.0.1:8766` |
+| Public base (Render relay) | `https://crimsondesk-relay.onrender.com/v1` |
+| On-device fallback | `http://127.0.0.1:8766` |
 | LAN base URL | `http://<phone-ip>:8766` (optional, enable in app) |
+| MT5 EA base (public) | `https://crimsondesk-relay.onrender.com/mt5` |
 | Auth header | `Authorization: Bearer <token>` or `X-API-Key: <token>` |
+| EA auth header | `X-API-Key: <bridge-token>` |
 | Public route | `GET /v1/health` (no token required) |
 | Discovery | `GET /v1/openapi.json` and `GET /v1/guide` |
 
 The API is separate from the EA bridge on port `8765` and keeps running while the CrimsonDesk foreground service is alive. Generate or rotate the token in the app under **Agent Access**. Copy the ready-made agent prompt from that screen to give an agent the URL, token, and workflow.
+
+Two paths reach the phone:
+
+- **Public relay (Render).** The phone holds a WebSocket tunnel to `https://crimsondesk-relay.onrender.com`. Requests to `/v1/*` and `/mt5/*` are forwarded through it to the phone. No inbound port, LAN, or VPN is needed. The relay forwards credentials to the phone and does not validate them itself.
+- **On-device / LAN.** `http://127.0.0.1:8766` from the phone itself, or `http://<phone-ip>:8766` when LAN access is enabled in the app.
+
+When the phone app or its tunnel is down, relay routes return HTTP 503 with `{"ok":false,"error":"phone_offline"}`; if the phone does not answer in time the relay returns 504 with `phone_timeout`. Enable the relay in **Agent Access → Public relay (Render)** and set the relay and bridge tokens there.
 
 The Render API key that was previously pasted into chat is compromised and must be rotated in Render. It is not used by this local API.
 
 ## Quick checks
 
 ```bash
+PUBLIC=https://crimsondesk-relay.onrender.com
 BASE=http://127.0.0.1:8766
 TOKEN=<your-token>
+BRIDGE_TOKEN=<your-bridge-token>
 
+# Public relay (needs the phone tunnel up)
+curl -s $PUBLIC/health
+curl -s $PUBLIC/v1/health
+curl -s -H "Authorization: Bearer $TOKEN" $PUBLIC/v1/status
+curl -s -H "X-API-Key: $BRIDGE_TOKEN" $PUBLIC/mt5/api/health
+
+# On-device fallback
 curl -s $BASE/v1/health
 curl -s -H "Authorization: Bearer $TOKEN" $BASE/v1/status
 curl -s -H "Authorization: Bearer $TOKEN" $BASE/v1/guide
@@ -131,4 +150,6 @@ curl -s -H "Authorization: Bearer $TOKEN" $BASE/v1/jobs/<job-id>
 
 - The server binds `127.0.0.1` by default. Enabling LAN exposes it on the local network and requires the token on every protected route.
 - Malformed JSON returns HTTP 400; missing or wrong tokens return 401; rate limiting returns 429.
+- Relay routes return 503 `phone_offline` when the app or tunnel is down, and 504 `phone_timeout` when the phone does not answer in time.
+- The `/mt5/*` bridge routes need `X-API-Key: <bridge-token>`; the `/v1/*` agent routes need the agent token.
 - Bot presets are written as `KEY=VALUE` `.set` files to the detected MT5 data folder. The EA's control URL falls back to its default when the sanitizer removes an injected override.

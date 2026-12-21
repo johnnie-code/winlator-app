@@ -28,6 +28,15 @@ object Mt5WebRequestAllowlist {
 
     const val BRIDGE_URL = "http://127.0.0.1:8765"
 
+    /**
+     * Relay origin (scheme://host, no path, no trailing slash — MT5 matches the
+     * origin only). Public entry point for the phone's MT5 bridge.
+     */
+    const val RELAY_ORIGIN = "https://crimsondesk-relay.onrender.com"
+
+    /** Every origin the EA may call: loopback bridge first, then the relay. */
+    val DEFAULT_URLS: List<String> = listOf(BRIDGE_URL, RELAY_ORIGIN)
+
     private const val TAG = "Mt5WebReqAllow"
     private const val EXPERTS_SECTION = "Experts"
     private const val KEY_WEB_REQUEST = "WebRequest"
@@ -191,25 +200,30 @@ object Mt5WebRequestAllowlist {
     }
 
     /**
-     * Adds [url] to [file]'s allowlist (creating the file if needed) and forces
-     * `WebRequest=1`. Returns true when the file was written.
+     * Adds each of [urls] to [file]'s allowlist (creating the file if needed) and
+     * forces `WebRequest=1`. Entries already present are kept and not duplicated.
+     * Returns true when the file was written.
      */
-    fun patchCommonIni(file: File, url: String = BRIDGE_URL): Boolean {
+    fun patchCommonIni(file: File, urls: List<String> = DEFAULT_URLS): Boolean {
         return try {
             val existing = readCurrentUrls(file)
-            val urls = if (existing.any { it.equals(url, ignoreCase = true) }) {
-                existing
-            } else {
-                existing + url
+            val merged = existing.toMutableList()
+            for (raw in urls) {
+                val url = raw.trim().trimEnd('/')
+                if (url.isEmpty()) continue
+                if (merged.none { it.equals(url, ignoreCase = true) }) merged.add(url)
             }
-            writeCommonIni(file, urls)
-            Log.i(TAG, "Patched ${file.absolutePath} (${urls.joinToString(";")})")
+            writeCommonIni(file, merged)
+            Log.i(TAG, "Patched ${file.absolutePath} (${merged.joinToString(";")})")
             true
         } catch (e: Exception) {
             Log.w(TAG, "Failed to patch ${file.absolutePath}: ${e.message}")
             false
         }
     }
+
+    /** Single-URL convenience overload. */
+    fun patchCommonIni(file: File, url: String): Boolean = patchCommonIni(file, listOf(url))
 
     // ---------------------------------------------------------------------
     // Container scan
@@ -262,7 +276,7 @@ object Mt5WebRequestAllowlist {
                 if (!createMissing) continue
                 // Provision it now so MT5 finds the allowlist on its first start.
                 try {
-                    writeCommonIni(ini, listOf(BRIDGE_URL))
+                    writeCommonIni(ini, DEFAULT_URLS)
                     Log.i(TAG, "Created ${ini.absolutePath}")
                 } catch (e: Exception) {
                     Log.w(TAG, "Could not create ${ini.absolutePath}: ${e.message}")
@@ -275,20 +289,28 @@ object Mt5WebRequestAllowlist {
     }
 
     /** Patches every terminal's common.ini in a container; returns the count. */
-    fun patchContainer(containerRootDir: File, url: String = BRIDGE_URL): Int {
+    fun patchContainer(containerRootDir: File, urls: List<String> = DEFAULT_URLS): Int {
         var patched = 0
         for (ini in findCommonIniFiles(containerRootDir)) {
-            if (patchCommonIni(ini, url)) patched++
+            if (patchCommonIni(ini, urls)) patched++
         }
         Log.i(TAG, "patchContainer(${containerRootDir.name}) -> $patched terminal(s)")
         return patched
     }
+
+    /** Single-URL convenience overload. */
+    fun patchContainer(containerRootDir: File, url: String): Int =
+        patchContainer(containerRootDir, listOf(url))
 
     /** True when at least one terminal's common.ini already allowlists [url]. */
     fun isBridgeUrlAllowed(containerRootDir: File, url: String = BRIDGE_URL): Boolean =
         findCommonIniFiles(containerRootDir, createMissing = false).any { ini ->
             readCurrentUrls(ini).any { it.equals(url, ignoreCase = true) }
         }
+
+    /** True when some terminal allowlists the relay origin (the default EA URL). */
+    fun isRelayOriginAllowed(containerRootDir: File): Boolean =
+        isBridgeUrlAllowed(containerRootDir, RELAY_ORIGIN)
 
     // ---------------------------------------------------------------------
     // Internals

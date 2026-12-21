@@ -54,6 +54,9 @@ jobs:
           CRIMSON_KEYSTORE_PASS: ${{ secrets.CRIMSON_KEYSTORE_PASS }}
           CRIMSON_KEY_ALIAS: ${{ secrets.CRIMSON_KEY_ALIAS }}
           CRIMSON_KEY_PASS: ${{ secrets.CRIMSON_KEY_PASS }}
+          CRIMSON_RELAY_URL: ${{ secrets.CRIMSON_RELAY_URL }}
+          CRIMSON_RELAY_TOKEN: ${{ secrets.CRIMSON_RELAY_TOKEN }}
+          CRIMSON_BRIDGE_TOKEN: ${{ secrets.CRIMSON_BRIDGE_TOKEN }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug -PappVersionCode=${{ github.run_number }} -PappVersionName=11.3.${{ github.run_number }} --console=plain --no-daemon --stacktrace

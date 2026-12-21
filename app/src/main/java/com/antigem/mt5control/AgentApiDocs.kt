@@ -31,14 +31,37 @@ object AgentApiDocs {
             "Token-protected HTTP API for inspecting CrimsonDesk, uploading and compiling MQL5 experts, " +
                 "running Strategy Tester backtests, configuring and starting/stopping bots, switching broker " +
                 "accounts, reading live EA state, and polling events/notifications. " +
+                "Public base (Render relay): https://crimsondesk-relay.onrender.com/v1. " +
+                "On-device fallback: http://127.0.0.1:8766. " +
+                "The MT5 EA bridge is public at https://crimsondesk-relay.onrender.com/mt5 and requires " +
+                "'X-API-Key: <BRIDGE_TOKEN>'. When the phone app or its relay tunnel is down, relay routes return " +
+                "HTTP 503 {\"ok\":false,\"error\":\"phone_offline\"}. " +
                 "All JSON keys are snake_case. Authenticate with 'Authorization: Bearer <token>' or " +
                 "'X-API-Key: <token>'; only GET /v1/health is public. Rate limit: 600 requests per 60 seconds.",
         )
         doc.put("info", info)
 
+        val publicBase = RelayConfig.DEFAULT_RELAY_URL
         val servers = JSONArray()
-        servers.put(JSONObject().put("url", "http://127.0.0.1:${AgentApiServer.DEFAULT_PORT}").put("description", "On-device loopback (default)"))
-        servers.put(JSONObject().put("url", "http://<lan-ip>:${AgentApiServer.DEFAULT_PORT}").put("description", "LAN address when LAN access is enabled"))
+        servers.put(
+            JSONObject()
+                .put("url", publicBase)
+                .put(
+                    "description",
+                    "Public relay (Render). Agent API public base: $publicBase/v1. " +
+                        "Returns 503 phone_offline when the app or tunnel is down.",
+                ),
+        )
+        servers.put(
+            JSONObject()
+                .put("url", "http://127.0.0.1:${AgentApiServer.DEFAULT_PORT}")
+                .put("description", "On-device loopback fallback (default local)"),
+        )
+        servers.put(
+            JSONObject()
+                .put("url", "http://<lan-ip>:${AgentApiServer.DEFAULT_PORT}")
+                .put("description", "LAN address when LAN access is enabled"),
+        )
         doc.put("servers", servers)
 
         val tags = JSONArray()
@@ -695,6 +718,7 @@ object AgentApiDocs {
                     responses = mapOf(
                         "200" to jsonResp("Service is up", ref("HealthResponse")),
                         "429" to err429,
+                        "503" to jsonResp("Relay only: phone_offline — the app or tunnel is down", ref("Error")),
                     ),
                     security = JSONArray(),
                 ),
@@ -1410,19 +1434,30 @@ object AgentApiDocs {
 
     fun guideMarkdown(baseUrl: String): String {
         val d = "${'$'}"
+        val publicBase = RelayConfig.DEFAULT_RELAY_URL
         return """
 # CrimsonDesk Agent API — quick guide
 
-Base URL: `$baseUrl`
+Public base (Render relay): `$publicBase/v1`
+On-device / LAN fallback: `$baseUrl` (direct to the phone, no relay)
 
-Auth: send `Authorization: Bearer <token>` (or `X-API-Key: <token>`) on every `/v1/*` request except `GET /v1/health`. Find the token in CrimsonDesk → Agent API. JSON keys are snake_case. Rate limit: 600 requests / 60 s.
+Auth: send `Authorization: Bearer <token>` (or `X-API-Key: <token>`) on every `/v1/*` request except `GET /v1/health`. Find the token in CrimsonDesk → Agent API. The relay forwards credentials to the phone and does not validate them itself. JSON keys are snake_case. Rate limit: 600 requests / 60 s.
 
 ## First calls
 ```bash
-curl -s $baseUrl/v1/health
-curl -s -H "Authorization: Bearer ${d}{TOKEN}" $baseUrl/v1/status
-curl -s -H "Authorization: Bearer ${d}{TOKEN}" "$baseUrl/v1/state?full=1"
+curl -s $publicBase/v1/health
+curl -s -H "Authorization: Bearer ${d}{TOKEN}" $publicBase/v1/status
+curl -s -H "Authorization: Bearer ${d}{TOKEN}" "$publicBase/v1/state?full=1"
 ```
+
+If the phone app or its relay tunnel is down, the relay answers `HTTP 503` with `{"ok":false,"error":"phone_offline"}` (and `504` with `phone_timeout` if the phone does not answer in time). Use the on-device base when you are running on the phone itself.
+
+## MT5 EA bridge (public)
+The MetaTrader 5 expert calls the bridge, not the agent API. Public base: `$publicBase/mt5` (paths under `/mt5/*` are forwarded to the phone's bridge on port 8765 with the `/mt5` prefix stripped).
+
+- Auth: `X-API-Key: <BRIDGE_TOKEN>` (the bridge token, different from the agent token).
+- Health: `GET $publicBase/mt5/api/health`, state: `GET $publicBase/mt5/api/state`, commands: `POST $publicBase/mt5/api/commands`, heartbeat: `POST $publicBase/mt5/heartbeat` (or `/mt5/api/heartbeat`).
+- The same `503 phone_offline` applies when the app is not reachable.
 
 ## Main workflow: upload → compile → backtest → run
 1. **Upload MQL5 source** (name `^[A-Za-z0-9_-]{1,40}${'$'}`, not `MT5Control`):

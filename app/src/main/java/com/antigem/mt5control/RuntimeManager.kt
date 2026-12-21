@@ -532,7 +532,10 @@ object RuntimeManager {
         return try {
             val appCtx = context.applicationContext
             val container = findDeskContainer(ContainerManager(appCtx)) ?: return false
-            Mt5WebRequestAllowlist.isBridgeUrlAllowed(container.rootDir)
+            // Green only when BOTH origins are allowlisted: the relay origin the
+            // EA uses by default and the loopback fallback.
+            Mt5WebRequestAllowlist.isRelayOriginAllowed(container.rootDir) &&
+                Mt5WebRequestAllowlist.isBridgeUrlAllowed(container.rootDir)
         } catch (_: Exception) {
             false
         }

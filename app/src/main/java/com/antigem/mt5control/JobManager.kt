@@ -3,6 +3,7 @@ package com.antigem.mt5control
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -93,9 +94,16 @@ object JobManager {
     private val pollLock = Any()
     private var pollJob: Job? = null
 
+    private const val TAG = "Mt5JobManager"
+    private const val MAX_INPUT_VALUE_LEN = 256
+    private const val INPUTS_DROPPED_FILE = "inputs_dropped.txt"
+
     private val inputKeyRegex = Regex("""^[A-Za-z_][A-Za-z0-9_]*$""")
-    // Only safe characters survive (no CR/LF/|/&/</>/^/%/! and no slash).
-    private val inputValueRegex = Regex("""^[A-Za-z0-9_.:+ -]+$""")
+    // URLs and base64-ish tokens need '/' and '='. Still rejected: CR/LF and the
+    // cmd.exe metacharacters & | < > ^ % ! plus backslash, quotes and anything
+    // else outside this set, so a value can never break watch.bat's
+    // set "K=V" / for /f parsing.
+    private val inputValueRegex = Regex("""^[A-Za-z0-9_.:+/= -]+$""")
 
     fun getMt5CtlDir(context: Context): File =
         File(RuntimeManager.getWorkspaceDir(context), "mt5ctl").apply { mkdirs() }
@@ -436,6 +444,15 @@ object JobManager {
                         !Regex("""\b0\s+warnings?\b""", RegexOption.IGNORE_CASE).containsMatchIn(it))
             }
             val ex5Path = statusMap["ex5_path"].orEmpty()
+            val droppedInputs = readDroppedInputs(dir)
+            val baseMessage = statusMap["message"]
+                ?: if (state == JobState.QUEUED) "Waiting for watcher…" else ""
+            val message = if (droppedInputs.isEmpty()) {
+                baseMessage
+            } else {
+                val note = "${droppedInputs.size} input(s) dropped: ${droppedInputs.joinToString(", ")}"
+                if (baseMessage.isBlank()) note else "$baseMessage · $note"
+            }
 
             val reportFile = File(dir, "report.html")
             val report = if (state == JobState.DONE && reportFile.isFile) {
@@ -453,7 +470,7 @@ object JobManager {
                 visual = reqMap["visual"] == "1",
                 state = state,
                 stage = statusMap["stage"] ?: if (state == JobState.QUEUED) "queued" else "",
-                message = statusMap["message"] ?: if (state == JobState.QUEUED) "Waiting for watcher…" else "",
+                message = message,
                 updatedAt = statusMap["updated_at"]?.toLongOrNull()
                     ?: reqMap["created_at"]?.toLongOrNull()
                     ?: dir.lastModified(),
@@ -661,23 +678,63 @@ object JobManager {
         return uri.lastPathSegment?.substringAfterLast('/')
     }
 
-    private fun writeInputsFile(jobDir: File, inputs: Map<String, String>) {
+    private fun writeInputsFile(jobDir: File, inputs: Map<String, String>): List<String> {
         val clean = mutableListOf<Pair<String, String>>()
+        val dropped = mutableListOf<String>()
         for ((rawKey, rawValue) in inputs) {
             val key = rawKey.trim()
-            if (!inputKeyRegex.matches(key)) continue
+            if (!inputKeyRegex.matches(key)) {
+                val label = key.ifEmpty { rawKey.trim() }.ifEmpty { "<blank>" }
+                dropped.add(label)
+                Log.w(TAG, "writeInputsFile: dropped '$label' (invalid input name)")
+                continue
+            }
             val value = rawValue.trim()
-            if (value.isEmpty() || value.length > 120) continue
-            if (!inputValueRegex.matches(value)) continue
+            if (value.isEmpty()) {
+                dropped.add(key)
+                Log.w(TAG, "writeInputsFile: dropped $key (empty value)")
+                continue
+            }
+            if (value.length > MAX_INPUT_VALUE_LEN) {
+                dropped.add(key)
+                Log.w(TAG, "writeInputsFile: dropped $key (value longer than $MAX_INPUT_VALUE_LEN chars)")
+                continue
+            }
+            if (!inputValueRegex.matches(value)) {
+                dropped.add(key)
+                Log.w(TAG, "writeInputsFile: dropped $key (value contains characters watch.bat cannot carry)")
+                continue
+            }
             clean.add(key to value)
         }
-        if (clean.isEmpty()) return
+        // Persist the dropped keys so loadJobs() can surface them in the job
+        // message; the value itself is never written or logged.
+        if (dropped.isNotEmpty()) {
+            try {
+                File(jobDir, INPUTS_DROPPED_FILE)
+                    .writeText(dropped.joinToString("\r\n") + "\r\n")
+            } catch (_: Exception) {
+                // Diagnostics only: never block the job.
+            }
+        }
+        if (clean.isEmpty()) return dropped
         val content = buildString {
             for ((key, value) in clean) {
                 append(key).append('=').append(value).append("\r\n")
             }
         }
         File(jobDir, "inputs.txt").writeText(content)
+        return dropped
+    }
+
+    private fun readDroppedInputs(jobDir: File): List<String> {
+        val file = File(jobDir, INPUTS_DROPPED_FILE)
+        if (!file.isFile) return emptyList()
+        return try {
+            file.readText().lines().map { it.trim() }.filter { it.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun sanitizeExpertName(raw: String): String {
