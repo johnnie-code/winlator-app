@@ -232,6 +232,7 @@ object JobManager {
 
     fun submitCompileJob(context: Context, expertName: String): Result<Mt5Job> {
         val appCtx = context.applicationContext
+        refreshAllowlistSnapshot(appCtx)
         val cleanName = sanitizeExpertName(expertName)
         val sourceFile = findExpertFile(appCtx, cleanName)
             ?: return Result.failure(IllegalStateException("Source file for $cleanName not found"))
@@ -334,6 +335,7 @@ object JobManager {
         inputs: Map<String, String> = emptyMap(),
     ): Result<Mt5Job> {
         val appCtx = context.applicationContext
+        refreshAllowlistSnapshot(appCtx)
         val cleanName = sanitizeExpertName(expertName)
         val ts = System.currentTimeMillis()
         val jobId = "job_$ts"
@@ -364,6 +366,16 @@ object JobManager {
                 updatedAt = ts,
             ),
         )
+    }
+
+    private fun refreshAllowlistSnapshot(context: Context) {
+        try {
+            if (!RuntimeManager.refreshAllowlistSnapshot(context)) {
+                Log.w(TAG, "Allowlist snapshot missing after refresh before job submit")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Allowlist snapshot refresh failed: ${e.message}")
+        }
     }
 
     private fun loadExperts(context: Context): List<ExpertEntry> {

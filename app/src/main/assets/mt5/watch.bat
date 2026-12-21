@@ -209,6 +209,7 @@ echo [mt5ctl] compile ok !REQ_EXPERT!: !COMPILE_MSG!
 echo [mt5ctl] preparing backtest !JOB!
 taskkill /IM terminal64.exe /F >nul 2>&1
 ping -n 2 127.0.0.1 >nul
+call :apply_allowlist_snapshot
 
 set "REPORT_FULL=%JOBDIR_FULL%report.html"
 set "REQ_SHUTDOWN=1"
@@ -309,6 +310,7 @@ rem Start terminal in the background using startup.ini when present so the
 rem selected broker account auto-logs in. Used after switch/backtest.
 :start_terminal_normal
 if not defined TERMINAL exit /b 0
+call :apply_allowlist_snapshot
 if exist "%BASE%startup.ini" (
     start "" "!TERMINAL!" /config:"%BASE%startup.ini"
 ) else (
@@ -341,6 +343,7 @@ if exist "%JOBDIR%\inputs.txt" (
 )
 taskkill /IM terminal64.exe /F >nul 2>&1
 ping -n 2 127.0.0.1 >nul
+call :apply_allowlist_snapshot
 > "%JOBDIR%\attach.ini" (
     echo([StartUp]
     echo(Expert=!REQ_EXPERT!
@@ -787,4 +790,34 @@ set "NOW=!NOW::=!"
 set "NOW=!NOW:.=!"
 set "NOW=!NOW:,=!"
 set "NOW=!NOW: =_!"
+exit /b 0
+
+rem ------------------------------------------------------------
+rem Restart-proof WebRequest allowlist. The Android app keeps an
+rem authoritative snapshot at D:\mt5ctl\allowlist\common.ini
+rem (BASE + allowlist\common.ini). MT5 only reads config\common.ini
+rem at startup and rewrites it on exit, so re-apply the snapshot after
+rem every kill and before every terminal start.
+:apply_allowlist_snapshot
+if not exist "%BASE%allowlist\common.ini" exit /b 0
+call :resolve_paths
+if defined MT5_DATA call :copy_allowlist_to "!MT5_DATA!"
+if defined MT5_DIR if exist "!MT5_DIR!\MQL5" call :copy_allowlist_to "!MT5_DIR!"
+if defined APPDATA (
+    for /d %%T in ("!APPDATA!\MetaQuotes\Terminal\*") do call :copy_allowlist_to "%%~fT"
+)
+for /d %%U in ("C:\users\*") do (
+    if exist "%%~fU\AppData\Roaming\MetaQuotes\Terminal" (
+        for /d %%T in ("%%~fU\AppData\Roaming\MetaQuotes\Terminal\*") do call :copy_allowlist_to "%%~fT"
+    )
+)
+exit /b 0
+
+:copy_allowlist_to
+rem %1 = terminal data dir (config\common.ini lives there)
+if "%~1"=="" exit /b 0
+if not exist "%~1\config" md "%~1\config" >nul 2>&1
+if not exist "%~1\config" exit /b 0
+copy /y "%BASE%allowlist\common.ini" "%~1\config\common.ini" >nul 2>&1
+if not errorlevel 1 echo [mt5ctl] allowlist snapshot applied to %~1
 exit /b 0

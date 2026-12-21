@@ -81,6 +81,7 @@ import kotlin.math.abs
 enum class NavTab(val label: String) {
     DESK("Desk"),
     MARKET("Market"),
+    CHARTS("Charts"),
     BOTS("Bots"),
     JOBS("Jobs"),
     SETUP("Setup"),
@@ -361,6 +362,16 @@ fun SignalRail(
             items = listOf(sym, "$qCount QUOTES", "CHARTS & HISTORY")
             chipText = if (ui.online) "LIVE" else "IDLE"
         }
+        activeTab == NavTab.CHARTS -> {
+            bg = Color(0xAA16121A)
+            fg = CrimsonPalette.Emerald
+            sepColor = CrimsonPalette.Ember
+            val cs = ControlStore.chart.value
+            val sym = cs.symbol.ifBlank { snap?.ea?.symbol?.ifBlank { null } ?: "CHARTS" }
+            val tf = cs.timeframe.ifBlank { "M15" }
+            items = listOf(sym, tf, "${cs.bars.size} BARS")
+            chipText = if (ui.online) "LIVE" else "IDLE"
+        }
         activeTab == NavTab.BOTS -> {
             bg = Color(0xAA16121A)
             fg = CrimsonPalette.Ember
@@ -466,7 +477,7 @@ fun DaylightBottomNav(
     onSelect: (NavTab) -> Unit,
 ) {
     val mt = MaterialTheme.mtColors
-    val tabs = listOf(NavTab.DESK, NavTab.MARKET, NavTab.BOTS, NavTab.JOBS, NavTab.SETUP)
+    val tabs = listOf(NavTab.DESK, NavTab.MARKET, NavTab.CHARTS, NavTab.BOTS, NavTab.JOBS, NavTab.SETUP)
     val pillBrush = Brush.horizontalGradient(
         colors = listOf(CrimsonPalette.Crimson, CrimsonPalette.Ember),
     )
@@ -489,8 +500,8 @@ fun DaylightBottomNav(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(62.dp)
-                    .padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEach { tab ->
@@ -511,13 +522,14 @@ fun DaylightBottomNav(
                             .clickable { onSelect(tab) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             when (tab) {
                                 NavTab.DESK -> DeskGridIcon(color = fg, size = 15.dp)
                                 NavTab.MARKET -> MarketChartIcon(color = fg, size = 15.dp)
+                                NavTab.CHARTS -> ChartsCandlesIcon(color = fg, size = 15.dp)
                                 NavTab.BOTS -> BotIcon(color = fg, size = 15.dp)
                                 NavTab.JOBS -> JobsDocIcon(color = fg, size = 15.dp)
                                 NavTab.SETUP -> SetupChecklistIcon(color = fg, size = 15.dp)
@@ -525,11 +537,13 @@ fun DaylightBottomNav(
                             Text(
                                 text = tab.label,
                                 style = MtType.bodySm.copy(
-                                    fontSize = 10.5.sp,
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 11.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 ),
                                 color = fg,
                                 maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

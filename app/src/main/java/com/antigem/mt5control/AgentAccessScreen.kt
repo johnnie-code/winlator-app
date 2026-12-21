@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.winlator.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -456,6 +457,9 @@ fun AgentAccessScreen(
                     cornerRadius = 20.dp,
                     contentPadding = PaddingValues(16.dp),
                 ) {
+                    val builtInToken = BuildConfig.AGENT_TOKEN.trim().let { baked ->
+                        baked.isNotEmpty() && status.token == baked
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -466,6 +470,21 @@ fun AgentAccessScreen(
                             color = mt.secondaryDeep,
                             modifier = Modifier.weight(1f),
                         )
+                        if (builtInToken) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = CrimsonPalette.SuccessGreen.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, CrimsonPalette.SuccessGreen.copy(alpha = 0.4f)),
+                            ) {
+                                Text(
+                                    text = "BUILT-IN",
+                                    style = MtType.labelEyebrow,
+                                    color = CrimsonPalette.SuccessGreen,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
                         ShieldIcon(color = mt.ink3, size = 15.dp)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -537,7 +556,8 @@ fun AgentAccessScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Send it as Authorization: Bearer <token> or X-API-Key: <token>. " +
-                            "Every /v1 route except GET /v1/health requires the token.",
+                            "Every /v1 route except GET /v1/health requires the token." +
+                            if (builtInToken) " This device ships with the built-in token from the build — use Copy or rotate it if it leaks." else "",
                         style = MtType.caption,
                         color = mt.ink3,
                     )

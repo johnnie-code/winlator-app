@@ -72,6 +72,32 @@ data class OhlcBar(
     val h: Double = 0.0,
     val l: Double = 0.0,
     val c: Double = 0.0,
+    val v: Long = 0L,
+)
+
+/** Meta echoed by the EA for the bars array ("chart":{"symbol","timeframe","count"}). */
+data class ChartMeta(
+    val symbol: String = "",
+    val timeframe: String = "",
+    val count: Int = 0,
+)
+
+/** Chart request sent to the EA in GET /api/commands ("chart" object). */
+data class ChartRequest(
+    val symbol: String = "",
+    val timeframe: String = "M15",
+    val count: Int = 160,
+)
+
+val CHART_TIMEFRAMES = listOf("M1", "M5", "M15", "M30", "H1", "H4", "D1")
+
+/** Chart data echoed by the EA (meta + rolling merged bars). */
+data class ChartState(
+    val symbol: String = "",
+    val timeframe: String = "",
+    val count: Int = 0,
+    val bars: List<OhlcBar> = emptyList(),
+    val updatedAt: Long = 0L,
 )
 
 data class ClosedDeal(
@@ -120,6 +146,7 @@ data class Snapshot(
     val quotes: List<Quote> = emptyList(),
     val bars: List<OhlcBar> = emptyList(),
     val history: List<ClosedDeal> = emptyList(),
+    val chart: ChartMeta? = null,
 )
 
 data class ControlFlags(
@@ -294,9 +321,21 @@ fun parseStatePayload(body: String): ParsedState {
                     h = o.optDbl("h"),
                     l = o.optDbl("l"),
                     c = o.optDbl("c"),
+                    v = o.optLng("v", 0L).coerceAtLeast(0L),
                 )
             )
         }
+    }
+
+    val chart = root.optJSONObject("chart")?.let {
+        val sym = it.optStr("symbol")
+        val tf = it.optStr("timeframe").uppercase()
+        if (sym.isEmpty() && tf.isEmpty()) null
+        else ChartMeta(
+            symbol = sym,
+            timeframe = tf,
+            count = it.optLng("count", 0L).toInt().coerceIn(0, 240),
+        )
     }
 
     val history = mutableListOf<ClosedDeal>()
@@ -330,6 +369,7 @@ fun parseStatePayload(body: String): ParsedState {
             quotes = quotes,
             bars = bars,
             history = history,
+            chart = chart,
         ),
         lastSignal = lastSignal,
         events = events,

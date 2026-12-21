@@ -116,7 +116,10 @@ object AgentApiServer {
             prefs = p
             var token = p.getString(KEY_TOKEN, null)?.trim().orEmpty()
             if (token.isEmpty()) {
-                token = generateToken()
+                // Prefer the token baked into the build from CI; fall back to a
+                // random token when no baked default is present.
+                val baked = BuildConfig.AGENT_TOKEN.trim()
+                token = if (baked.isNotEmpty()) baked else generateToken()
                 p.edit().putString(KEY_TOKEN, token).apply()
             }
             val enabled = p.getBoolean(KEY_ENABLED, true)
@@ -632,6 +635,7 @@ object AgentApiServer {
         431 -> "Request Header Fields Too Large"
         500 -> "Internal Server Error"
         503 -> "Service Unavailable"
+        504 -> "Gateway Timeout"
         else -> "OK"
     }
 
@@ -906,6 +910,7 @@ object AgentApiServer {
         o.put("h", b.h)
         o.put("l", b.l)
         o.put("c", b.c)
+        o.put("v", b.v)
         return o
     }
 
@@ -932,6 +937,13 @@ object AgentApiServer {
         for (p in s.positions) positions.put(positionToJson(p))
         o.put("positions", positions)
         o.put("stats", statsToJson(s.stats))
+        s.chart?.let { c ->
+            val co = JSONObject()
+            co.put("symbol", c.symbol)
+            co.put("timeframe", c.timeframe)
+            co.put("count", c.count)
+            o.put("chart", co)
+        }
         if (full) {
             val quotes = JSONArray()
             for (q in s.quotes) quotes.put(quoteToJson(q))
@@ -1239,6 +1251,12 @@ object AgentApiServer {
                 handleState(query)
             }
 
+            "chart" -> {
+                if (rest.isNotEmpty()) return notFound()
+                if (method != "GET") return methodNotAllowed("GET")
+                handleChart(query)
+            }
+
             "accounts" -> handleAccounts(method, rest, body)
 
             "bots" -> handleBots(method, rest, body)
@@ -1339,6 +1357,54 @@ object AgentApiServer {
         for (e in ui.events.takeLast(30)) events.put(eventToJson(e))
         o.put("events", events)
         return json(o)
+    }
+
+    private fun handleChart(query: Map<String, String>): ApiResponse {
+        val cur = ControlStore.chartRequest.value
+        val eaSnap = ControlStore.ui.value.snapshot
+        val symbol = query["symbol"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: cur.symbol.takeIf { it.isNotBlank() }
+            ?: eaSnap?.ea?.symbol?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return badRequest("missing_field: symbol")
+        val timeframe = query["timeframe"]?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            ControlStore.normalizeChartTimeframe(it) ?: return badRequest("invalid_timeframe")
+        } ?: cur.timeframe
+        val count = query["count"]?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            val n = it.toLongOrNull() ?: return badRequest("invalid_count")
+            if (n < 1L || n > ControlStore.MAX_CHART_BARS.toLong()) return badRequest("invalid_count (1..${ControlStore.MAX_CHART_BARS})")
+            n.toInt()
+        } ?: cur.count
+
+        val startedAt = System.currentTimeMillis()
+        ControlStore.setChartRequest(symbol = symbol, timeframe = timeframe, count = count)
+        val deadline = startedAt + 3000L
+        while (true) {
+            val now = System.currentTimeMillis()
+            val cs = ControlStore.chart.value
+            if (cs.updatedAt >= startedAt &&
+                cs.symbol.equals(symbol, ignoreCase = true) &&
+                cs.timeframe.equals(timeframe, ignoreCase = true)
+            ) {
+                val o = JSONObject()
+                o.put("ok", true)
+                o.put("symbol", cs.symbol)
+                o.put("timeframe", cs.timeframe)
+                val arr = JSONArray()
+                for (b in cs.bars) arr.put(barToJson(b))
+                o.put("bars", arr)
+                return json(o)
+            }
+            val online = ControlStore.ui.value.online
+            if (!online) throw ApiError(503, "ea_offline")
+            if (now >= deadline) break
+            try {
+                Thread.sleep(100L)
+            } catch (_: InterruptedException) {
+                break
+            }
+        }
+        if (!ControlStore.ui.value.online) throw ApiError(503, "ea_offline")
+        throw ApiError(504, "chart_timeout")
     }
 
     // ---------------------------------------------------------------------

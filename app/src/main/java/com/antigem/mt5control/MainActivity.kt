@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         AgentApiServer.init(applicationContext)
         JobManager.startPolling(applicationContext)
         RuntimeManager.refreshStatus(applicationContext)
+        BotController.maybeAutoStart(applicationContext)
 
         val serviceIntent = Intent(this, BridgeService::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
@@ -204,6 +205,11 @@ private fun Mt5ControlApp() {
                     modifier = contentModifier,
                 )
                 NavTab.MARKET -> MarketScreen(
+                    ui = ui,
+                    onShowMessage = showMessage,
+                    modifier = contentModifier,
+                )
+                NavTab.CHARTS -> ChartsScreen(
                     ui = ui,
                     onShowMessage = showMessage,
                     modifier = contentModifier,

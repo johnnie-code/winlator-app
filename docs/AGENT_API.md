@@ -153,3 +153,25 @@ curl -s -H "Authorization: Bearer $TOKEN" $BASE/v1/jobs/<job-id>
 - Relay routes return 503 `phone_offline` when the app or tunnel is down, and 504 `phone_timeout` when the phone does not answer in time.
 - The `/mt5/*` bridge routes need `X-API-Key: <bridge-token>`; the `/v1/*` agent routes need the agent token.
 - Bot presets are written as `KEY=VALUE` `.set` files to the detected MT5 data folder. The EA's control URL falls back to its default when the sanitizer removes an injected override.
+
+## Charts (realtime candlesticks from the EA)
+
+`GET /v1/chart?symbol=<broker-symbol>&timeframe=<M1|M5|M15|M30|H1|H4|D1>&count=<1..240>` sets the chart request sent to the MT5 EA through `GET /api/commands` (`"chart":{"symbol","timeframe","count"}`) and waits up to 3 s for a fresh `/api/state` push whose `chart` meta matches. All data comes from the EA's own terminal feed, so any broker symbol the terminal can select works (including Deriv synthetic indices).
+
+Example:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "$BASE/v1/chart?symbol=EURUSD&timeframe=M15&count=120"
+```
+
+Response:
+
+```json
+{"ok":true,"symbol":"EURUSD","timeframe":"M15","bars":[{"t":1766000000000,"o":1.08123,"h":1.0819,"l":1.0808,"c":1.0815,"v":842}]}
+```
+
+- `symbol` defaults to the current chart selection or the EA symbol; `timeframe` defaults to the current selection (M15); `count` defaults to the current selection (160).
+- Each bar is `{t,o,h,l,c,v}`: `t` is bar open time in epoch ms UTC, `v` is tick volume. The last bar is the still-forming bar and moves between pushes.
+- HTTP 503 `{"ok":false,"error":"ea_offline"}` when the EA is offline or stops reporting during the wait; HTTP 504 `{"ok":false,"error":"chart_timeout"}` when the EA is online but no matching chart meta/bars arrive within 3 s (for example an older EA build that ignores the `chart` command).
+- The same request is also persisted in the Android app and editable from the **Charts** tab (symbol and timeframe chips); `GET /v1/state?full=1` now includes `bars[].v` and the `snapshot.chart` meta object.

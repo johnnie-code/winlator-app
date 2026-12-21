@@ -21,6 +21,7 @@ android {
         buildConfigField "String", "RELAY_URL", "\"${envString("CRIMSON_RELAY_URL")}\""
         buildConfigField "String", "RELAY_TOKEN", "\"${envString("CRIMSON_RELAY_TOKEN")}\""
         buildConfigField "String", "BRIDGE_TOKEN", "\"${envString("CRIMSON_BRIDGE_TOKEN")}\""
+        buildConfigField "String", "AGENT_TOKEN", "\"${envString("CRIMSON_AGENT_TOKEN")}\""
     }
 
     compileOptions {

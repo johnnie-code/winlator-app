@@ -358,6 +358,40 @@ fun MarketChartIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 20.d
 }
 
 @Composable
+fun ChartsCandlesIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = 1.7.dp.toPx()
+        // Candle 1 (filled, red/down)
+        drawLine(color, Offset(w * 0.24f, h * 0.18f), Offset(w * 0.24f, h * 0.84f), strokeWidth = sw * 0.85f, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.14f, h * 0.36f),
+            size = Size(w * 0.20f, h * 0.30f),
+            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+        )
+        // Candle 2 (outline, green/up)
+        drawLine(color, Offset(w * 0.50f, h * 0.12f), Offset(w * 0.50f, h * 0.72f), strokeWidth = sw * 0.85f, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.40f, h * 0.26f),
+            size = Size(w * 0.20f, h * 0.30f),
+            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+            style = Stroke(width = sw * 0.8f),
+        )
+        // Candle 3 (filled)
+        drawLine(color, Offset(w * 0.76f, h * 0.24f), Offset(w * 0.76f, h * 0.88f), strokeWidth = sw * 0.85f, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.66f, h * 0.44f),
+            size = Size(w * 0.20f, h * 0.26f),
+            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+        )
+    }
+}
+
+@Composable
 fun PlusIcon(color: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width

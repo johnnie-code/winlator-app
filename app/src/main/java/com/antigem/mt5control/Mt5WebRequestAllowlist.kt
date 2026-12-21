@@ -206,13 +206,7 @@ object Mt5WebRequestAllowlist {
      */
     fun patchCommonIni(file: File, urls: List<String> = DEFAULT_URLS): Boolean {
         return try {
-            val existing = readCurrentUrls(file)
-            val merged = existing.toMutableList()
-            for (raw in urls) {
-                val url = raw.trim().trimEnd('/')
-                if (url.isEmpty()) continue
-                if (merged.none { it.equals(url, ignoreCase = true) }) merged.add(url)
-            }
+            val merged = mergeUrls(readCurrentUrls(file), urls)
             writeCommonIni(file, merged)
             Log.i(TAG, "Patched ${file.absolutePath} (${merged.joinToString(";")})")
             true
@@ -225,51 +219,163 @@ object Mt5WebRequestAllowlist {
     /** Single-URL convenience overload. */
     fun patchCommonIni(file: File, url: String): Boolean = patchCommonIni(file, listOf(url))
 
+    private fun mergeUrls(existing: List<String>, urls: List<String>): List<String> {
+        val merged = existing.toMutableList()
+        for (raw in urls) {
+            val url = raw.trim().trimEnd('/')
+            if (url.isEmpty()) continue
+            if (merged.none { it.equals(url, ignoreCase = true) }) merged.add(url)
+        }
+        return merged
+    }
+
     // ---------------------------------------------------------------------
-    // Container scan
+    // Restart-proof snapshot (read by watch.bat as D:\mt5ctl\allowlist\common.ini)
+    // ---------------------------------------------------------------------
+
+    /** Snapshot path: `<workspace>/mt5ctl/allowlist/common.ini` == `D:\mt5ctl\allowlist\common.ini`. */
+    fun snapshotFile(workspaceDir: File): File =
+        File(workspaceDir, "mt5ctl/allowlist/common.ini")
+
+    /**
+     * Writes the allowlist snapshot atomically (tmp + rename). Uses an existing
+     * real `config/common.ini` as the template so its other settings survive,
+     * merging [urls] in; falls back to the previous snapshot or a minimal
+     * `[Experts]` section when no real file exists yet.
+     */
+    @Synchronized
+    fun writeSnapshot(
+        workspaceDir: File,
+        containerRootDir: File? = null,
+        extraRoots: List<File> = emptyList(),
+        urls: List<String> = DEFAULT_URLS,
+    ): File? {
+        return try {
+            val snapshot = snapshotFile(workspaceDir)
+            val realFiles = findCommonIniFiles(containerRootDir, createMissing = false, extraRoots = extraRoots)
+            val source = realFiles.firstOrNull { readCurrentUrls(it).isNotEmpty() }
+                ?: realFiles.firstOrNull()
+                ?: snapshot.takeIf { it.isFile }
+            val existing = if (source != null) readCurrentUrls(source) else emptyList()
+            val merged = mergeUrls(existing, urls)
+            val blob = encodeUrls(merged)
+            val lines = if (source != null && source.isFile) {
+                readIniLines(source).toMutableList()
+            } else {
+                mutableListOf<String>()
+            }
+            updateExperts(lines, blob)
+            while (lines.isNotEmpty() && lines.last().isBlank()) {
+                lines.removeAt(lines.size - 1)
+            }
+            writeIniLines(snapshot, lines)
+            Log.i(TAG, "Allowlist snapshot ${snapshot.absolutePath} (${merged.joinToString(";")})")
+            snapshot
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to write allowlist snapshot: ${e.message}")
+            null
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Drive scan roots + container scan
     // ---------------------------------------------------------------------
 
     /**
-     * Finds (and, where a terminal data dir exists without one, creates) the
-     * `config/common.ini` files of every MetaTrader terminal inside a container.
+     * Drive roots that can hold a terminal: Wine `drive_c`, every other mounted
+     * drive in `.wine/dosdevices` (skipping `z:` which maps to the Android root),
+     * plus caller-supplied roots such as the container's mapped drives and the
+     * shared workspace (`D:`).
      */
-    fun findCommonIniFiles(containerRootDir: File, createMissing: Boolean = true): List<File> {
-        val driveC = File(containerRootDir, ".wine/drive_c")
-        if (!driveC.isDirectory) return emptyList()
+    fun discoverDriveRoots(containerRootDir: File?, extraRoots: List<File> = emptyList()): List<File> {
+        val roots = ArrayList<File>()
+        val seen = HashSet<String>()
+        fun add(candidate: File?) {
+            if (candidate == null) return
+            try {
+                if (!candidate.isDirectory) return
+                val canonical = candidate.canonicalFile
+                if (canonical.path == "/") return
+                if (seen.add(canonical.path)) roots.add(canonical)
+            } catch (_: Exception) {
+            }
+        }
+        if (containerRootDir != null) {
+            add(File(containerRootDir, ".wine/drive_c"))
+            val dosDevices = File(containerRootDir, ".wine/dosdevices")
+            val entries = try {
+                dosDevices.listFiles()
+            } catch (_: Exception) {
+                null
+            }
+            entries?.forEach { entry ->
+                val name = entry.name.lowercase()
+                if (name.length == 2 && name.endsWith(":") && name[0] in 'a'..'y') add(entry)
+            }
+        }
+        extraRoots.forEach { add(it) }
+        return roots
+    }
+
+    /**
+     * Finds every directory that looks like a MetaTrader terminal data dir
+     * (contains `MQL5`, or a `config` sibling of `MQL5`) across all drive roots.
+     */
+    fun findTerminalDirs(containerRootDir: File?, extraRoots: List<File> = emptyList()): List<File> {
+        val roots = discoverDriveRoots(containerRootDir, extraRoots)
+        if (roots.isEmpty()) return emptyList()
 
         val terminalDirs = LinkedHashSet<File>()
 
-        // 1) Any directory that already looks like a terminal data dir.
-        walkDirs(driveC, MAX_SCAN_DEPTH) { dir, _ ->
-            if (hasChildDir(dir, "MQL5")) {
-                terminalDirs.add(dir)
-            } else if (dir.name.equals("config", ignoreCase = true)) {
-                val parent = dir.parentFile
-                if (parent != null && hasChildDir(parent, "MQL5")) terminalDirs.add(parent)
+        // 1) Any directory that already looks like a terminal data dir. Each
+        //    root gets its own budget so one large drive cannot starve another.
+        for (root in roots) {
+            val budget = ScanBudget()
+            walkDirs(root, MAX_SCAN_DEPTH, budget) { dir, _ ->
+                if (hasChildDir(dir, "MQL5")) {
+                    terminalDirs.add(dir)
+                } else if (dir.name.equals("config", ignoreCase = true)) {
+                    val parent = dir.parentFile
+                    if (parent != null && hasChildDir(parent, "MQL5")) terminalDirs.add(parent)
+                }
             }
         }
 
         // 2) Explicit MetaQuotes path, which also covers terminals created but
         //    not started yet (no MQL5 folder yet).
-        val usersDir = File(driveC, "users")
-        val userDirs = try {
-            usersDir.listFiles()?.filter { it.isDirectory } ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
-        }
-        for (userDir in userDirs) {
-            val terminalRoot = resolveDir(userDir, "AppData", "Roaming", "MetaQuotes", "Terminal")
-                ?: continue
-            val children = try {
-                terminalRoot.listFiles()?.filter { it.isDirectory } ?: emptyList()
+        for (root in roots) {
+            val usersDir = childDir(root, "users") ?: continue
+            val userDirs = try {
+                usersDir.listFiles()?.filter { it.isDirectory } ?: emptyList()
             } catch (_: Exception) {
                 emptyList()
             }
-            terminalDirs.addAll(children)
+            for (userDir in userDirs) {
+                val terminalRoot = resolveDir(userDir, "AppData", "Roaming", "MetaQuotes", "Terminal")
+                    ?: continue
+                val children = try {
+                    terminalRoot.listFiles()?.filter { it.isDirectory } ?: emptyList()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                terminalDirs.addAll(children)
+            }
         }
+        return terminalDirs.toList()
+    }
 
+    /**
+     * Finds (and, where a terminal data dir exists without one, creates) the
+     * `config/common.ini` files of every MetaTrader terminal across the
+     * container's drive roots plus [extraRoots].
+     */
+    fun findCommonIniFiles(
+        containerRootDir: File?,
+        createMissing: Boolean = true,
+        extraRoots: List<File> = emptyList(),
+    ): List<File> {
         val targets = LinkedHashSet<File>()
-        for (terminalDir in terminalDirs) {
+        for (terminalDir in findTerminalDirs(containerRootDir, extraRoots)) {
             val configDir = childDir(terminalDir, "config") ?: File(terminalDir, "config")
             val ini = File(configDir, "common.ini")
             if (!ini.isFile) {
@@ -288,10 +394,14 @@ object Mt5WebRequestAllowlist {
         return targets.toList()
     }
 
-    /** Patches every terminal's common.ini in a container; returns the count. */
-    fun patchContainer(containerRootDir: File, urls: List<String> = DEFAULT_URLS): Int {
+    /** Patches every terminal's common.ini across all drive roots; returns the count. */
+    fun patchContainer(
+        containerRootDir: File,
+        urls: List<String> = DEFAULT_URLS,
+        extraRoots: List<File> = emptyList(),
+    ): Int {
         var patched = 0
-        for (ini in findCommonIniFiles(containerRootDir)) {
+        for (ini in findCommonIniFiles(containerRootDir, createMissing = true, extraRoots = extraRoots)) {
             if (patchCommonIni(ini, urls)) patched++
         }
         Log.i(TAG, "patchContainer(${containerRootDir.name}) -> $patched terminal(s)")
@@ -303,14 +413,18 @@ object Mt5WebRequestAllowlist {
         patchContainer(containerRootDir, listOf(url))
 
     /** True when at least one terminal's common.ini already allowlists [url]. */
-    fun isBridgeUrlAllowed(containerRootDir: File, url: String = BRIDGE_URL): Boolean =
-        findCommonIniFiles(containerRootDir, createMissing = false).any { ini ->
+    fun isBridgeUrlAllowed(
+        containerRootDir: File,
+        url: String = BRIDGE_URL,
+        extraRoots: List<File> = emptyList(),
+    ): Boolean =
+        findCommonIniFiles(containerRootDir, createMissing = false, extraRoots = extraRoots).any { ini ->
             readCurrentUrls(ini).any { it.equals(url, ignoreCase = true) }
         }
 
     /** True when some terminal allowlists the relay origin (the default EA URL). */
-    fun isRelayOriginAllowed(containerRootDir: File): Boolean =
-        isBridgeUrlAllowed(containerRootDir, RELAY_ORIGIN)
+    fun isRelayOriginAllowed(containerRootDir: File, extraRoots: List<File> = emptyList()): Boolean =
+        isBridgeUrlAllowed(containerRootDir, RELAY_ORIGIN, extraRoots)
 
     // ---------------------------------------------------------------------
     // Internals
@@ -335,6 +449,7 @@ object Mt5WebRequestAllowlist {
         return if (text.isEmpty()) emptyList() else text.split('\n')
     }
 
+    @Synchronized
     private fun writeIniLines(file: File, lines: List<String>) {
         val parent = file.parentFile
         if (parent != null && !parent.exists()) parent.mkdirs()
@@ -447,15 +562,18 @@ object Mt5WebRequestAllowlist {
         return value?.takeIf { it.isNotEmpty() }
     }
 
-    private fun walkDirs(root: File, maxDepth: Int, visit: (File, Int) -> Unit) {
+    private class ScanBudget {
+        var visited = 0
+    }
+
+    private fun walkDirs(root: File, maxDepth: Int, budget: ScanBudget, visit: (File, Int) -> Unit) {
         var level = listOf(root)
         var depth = 0
-        var visited = 0
-        while (level.isNotEmpty() && depth <= maxDepth && visited < MAX_VISITED_DIRS) {
+        while (level.isNotEmpty() && depth <= maxDepth && budget.visited < MAX_VISITED_DIRS) {
             val next = ArrayList<File>()
             for (dir in level) {
-                visited++
-                if (visited > MAX_VISITED_DIRS) break
+                budget.visited++
+                if (budget.visited > MAX_VISITED_DIRS) break
                 visit(dir, depth)
                 if (depth >= maxDepth) continue
                 val children = try {

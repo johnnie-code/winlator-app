@@ -164,6 +164,61 @@ fun BotsScreen(
             }
         }
 
+        // ---- Auto-start on launch ----
+        item {
+            var autoStart by remember { mutableStateOf(BotController.isAutoStartEnabled(context)) }
+            GlassCard(
+                cornerRadius = 18.dp,
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "LAUNCH",
+                            style = MtType.labelEyebrow,
+                            color = mt.secondaryDeep,
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Auto-start on launch",
+                            style = MtType.bodyLg.copy(fontWeight = FontWeight.SemiBold),
+                            color = mt.ink,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (autoStart) {
+                                "Starts the active bot automatically once the MT5 runtime is ready."
+                            } else {
+                                "Start bots manually after launch."
+                            },
+                            style = MtType.bodySm,
+                            color = mt.ink3,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = autoStart,
+                        onCheckedChange = { checked ->
+                            autoStart = checked
+                            BotController.setAutoStartEnabled(context, checked)
+                            if (checked) BotController.maybeAutoStart(context)
+                            onShowMessage(if (checked) "Auto-start on launch enabled" else "Auto-start on launch disabled")
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = CrimsonPalette.Crimson,
+                            uncheckedThumbColor = CrimsonPalette.TextSecondary,
+                            uncheckedTrackColor = Color(0xFF232330),
+                            uncheckedBorderColor = CrimsonPalette.GlassBorder,
+                        ),
+                    )
+                }
+            }
+        }
+
         if (flags.killSwitch) {
             item {
                 Surface(

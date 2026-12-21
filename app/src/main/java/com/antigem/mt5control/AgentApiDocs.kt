@@ -597,6 +597,30 @@ object AgentApiDocs {
             objectSchema(listOf("ok", "prefs"), "ok" to boolTrue(), "prefs" to ref("NotifPrefs")),
         )
 
+        s.put(
+            "ChartResponse",
+            objectSchema(
+                listOf("ok", "symbol", "timeframe", "bars"),
+                "ok" to boolTrue(),
+                "symbol" to stringType("Broker symbol echoed by the EA chart meta"),
+                "timeframe" to enumOf(*CHART_TIMEFRAMES.toTypedArray()),
+                "bars" to JSONObject()
+                    .put("type", "array")
+                    .put(
+                        "items",
+                        objectSchema(
+                            listOf("t", "o", "h", "l", "c", "v"),
+                            "t" to integerType("Bar open time, epoch ms UTC"),
+                            "o" to numberType(),
+                            "h" to numberType(),
+                            "l" to numberType(),
+                            "c" to numberType(),
+                            "v" to integerType("Tick volume"),
+                        ),
+                    ),
+            ),
+        )
+
         s.put("StatusResponse", buildStatusSchema())
         s.put("StateResponse", buildStateSchema())
 
@@ -672,8 +696,9 @@ object AgentApiDocs {
             "positions" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "object")),
             "stats" to JSONObject().put("type", "object"),
             "quotes" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "object")).put("description", "Only with full=1"),
-            "bars" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "object")).put("description", "Only with full=1"),
+            "bars" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "object")).put("description", "Only with full=1 (items: t,o,h,l,c,v)"),
             "history" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "object")).put("description", "Only with full=1"),
+            "chart" to JSONObject().put("type", "object").put("description", "EA chart meta echoed with bars (symbol, timeframe, count)"),
         )
         return objectSchema(
             listOf("ok", "online", "last_state_at", "flags", "guards", "price_alerts", "last_signal", "snapshot", "events"),
@@ -785,6 +810,36 @@ object AgentApiDocs {
                     responses = mapOf(
                         "200" to jsonResp("State", ref("StateResponse")),
                         "401" to err401,
+                    ),
+                ),
+            ),
+        )
+
+        paths.put(
+            "/v1/chart",
+            JSONObject().put(
+                "get",
+                op(
+                    "status",
+                    "Candlestick bars from the MT5 EA feed",
+                    "Sets the EA chart request (symbol, timeframe, count) and waits up to 3 s for a fresh matching snapshot. " +
+                        "Works for any broker symbol the terminal can select (including Deriv synthetic indices). " +
+                        "Returns 503 ea_offline when the EA is offline and 504 chart_timeout when no matching bars arrive in time.",
+                    params = listOf(
+                        queryParam("symbol", "Broker symbol (default: current chart selection or EA symbol)", stringType()),
+                        queryParam(
+                            "timeframe",
+                            "M1, M5, M15, M30, H1, H4 or D1 (default: current selection, M15)",
+                            enumOf(*CHART_TIMEFRAMES.toTypedArray()),
+                        ),
+                        queryParam("count", "Bars 1..240 (default: current selection, 160)", integerType()),
+                    ),
+                    responses = mapOf(
+                        "200" to jsonResp("Chart bars", ref("ChartResponse")),
+                        "400" to err400,
+                        "401" to err401,
+                        "503" to jsonResp("EA offline (ea_offline)", ref("Error")),
+                        "504" to jsonResp("EA did not return matching chart bars in time (chart_timeout)", ref("Error")),
                     ),
                 ),
             ),
@@ -1474,6 +1529,7 @@ The MetaTrader 5 expert calls the bridge, not the agent API. Public base: `$publ
 ## Inspect, accounts, events
 - `GET $baseUrl/v1/status` — runtime, EA online state, snapshot summary, active bot/run, active account, VPS mode, API counters.
 - `GET $baseUrl/v1/state?full=1` — flags, guards, price alerts, last signal, snapshot (quotes/bars/history with `full=1`), last 30 events.
+- `GET $baseUrl/v1/chart?symbol=EURUSD&timeframe=M15&count=120` — asks the MT5 EA for its own broker feed bars (`{ok, symbol, timeframe, bars:[{t,o,h,l,c,v}]}`), waiting up to 3 s; `503 ea_offline` or `504 chart_timeout` when unavailable. Timeframes: M1, M5, M15, M30, H1, H4, D1; count 1..240.
 - `GET $baseUrl/v1/accounts` — profile ids/logins/servers only. Add: `POST $baseUrl/v1/accounts` with `{"name":"Demo","login":"123","password":"...","server":"Broker-Demo"}`. Switch: `POST $baseUrl/v1/accounts/switch` with `{"id":"<profile_id>"}` or `{"login":"123","server":"Broker-Demo"}`.
 - `GET $baseUrl/v1/experts`, `GET $baseUrl/v1/experts/<name>`, `GET $baseUrl/v1/jobs`, `GET $baseUrl/v1/jobs/<id>`.
 - `GET $baseUrl/v1/notifications?since=<last_id>&limit=50` (alias `/v1/events`) — new entries with `id > since`, newest `limit` (max 200), ascending. Save the largest `id` as your next `since`. `POST $baseUrl/v1/notifications/prefs` with any of `trades`, `risk`, `bot`, `system` booleans. `POST $baseUrl/v1/notifications/test` sends a test notification.

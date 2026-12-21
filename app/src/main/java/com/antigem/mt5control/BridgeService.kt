@@ -111,6 +111,12 @@ class BridgeService : Service() {
             Log.w(TAG, "Relay client start failed: ${e.message}")
         }
 
+        try {
+            BotController.maybeAutoStart(applicationContext)
+        } catch (e: Exception) {
+            Log.w(TAG, "Bot auto-start failed: ${e.message}")
+        }
+
         tickerJob = serviceScope.launch { tickerLoop() }
     }
 

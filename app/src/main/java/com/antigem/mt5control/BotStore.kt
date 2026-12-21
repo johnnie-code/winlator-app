@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -65,6 +66,9 @@ private fun JSONObject.optNullableString(key: String): String? {
 object BotStore {
     private const val PREFS = "crimson_bots"
     private const val KEY_STATE = "state"
+    private const val KEY_SEEDED_V1 = "seeded_v1"
+    private const val SEEDED_BOT_ID = "mt5_control"
+    private const val SEEDED_BOT_NAME = "MT5 Control"
 
     private val lock = Any()
     @Volatile
@@ -80,8 +84,74 @@ object BotStore {
             val appCtx = context.applicationContext
             val p = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             prefs = p
-            _state.value = loadState(p)
+            val loaded = loadState(p)
+            val seeded = seedIfNeeded(appCtx, p, loaded)
+            _state.value = seeded
+            if (seeded !== loaded) persistLocked(seeded)
             initialized = true
+        }
+    }
+
+    /**
+     * First-run seed: save one ready-to-start "MT5 Control" bot using the
+     * built-in expert and crimson_trend defaults, and mark it active.
+     * Guarded by `seeded_v1` so deleting the bot never resurrects it.
+     */
+    private fun seedIfNeeded(
+        appCtx: Context,
+        p: SharedPreferences,
+        loaded: BotStoreState,
+    ): BotStoreState {
+        if (p.getBoolean(KEY_SEEDED_V1, false)) return loaded
+        val template = BotCatalog.template("crimson_trend")
+        val existing = loaded.bots.firstOrNull {
+            it.id == SEEDED_BOT_ID || it.name.equals(SEEDED_BOT_NAME, ignoreCase = true)
+        }
+        val seed = existing ?: BotInstance(
+            id = SEEDED_BOT_ID,
+            templateId = "crimson_trend",
+            name = SEEDED_BOT_NAME,
+            expertName = BotCatalog.BUILTIN_EXPERT,
+            symbol = "EURUSD",
+            period = "H1",
+            params = template?.defaultParams ?: emptyMap(),
+            accountId = preferredAccountId(appCtx),
+            updatedAt = System.currentTimeMillis(),
+        )
+        val bots = if (existing == null) loaded.bots + seed else loaded.bots
+        p.edit().putBoolean(KEY_SEEDED_V1, true).apply()
+        return loaded.copy(bots = bots, activeBotId = seed.id)
+    }
+
+    /**
+     * Pick the active saved broker profile when available, otherwise the first
+     * saved profile, otherwise "". Reads RuntimeManager's own prefs so it works
+     * before the runtime status is refreshed and never throws.
+     */
+    private fun preferredAccountId(context: Context): String {
+        return try {
+            val runtimePrefs = context.getSharedPreferences("mt5_runtime_prefs", Context.MODE_PRIVATE)
+            val raw = runtimePrefs.getString("broker_profiles_json", null)
+            if (raw.isNullOrBlank()) return ""
+            val arr = JSONArray(raw)
+            var firstId = ""
+            val login = runtimePrefs.getString("broker_login", "").orEmpty().trim()
+            val server = runtimePrefs.getString("broker_server", "").orEmpty().trim()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                if (id.isEmpty()) continue
+                if (firstId.isEmpty()) firstId = id
+                if (login.isNotEmpty() && server.isNotEmpty() &&
+                    obj.optString("login", "").trim() == login &&
+                    obj.optString("server", "").trim() == server
+                ) {
+                    return id
+                }
+            }
+            firstId
+        } catch (_: Exception) {
+            ""
         }
     }
 
@@ -249,6 +319,8 @@ object BotStore {
 object BotController {
     private const val PREFS = "crimson_bot_run"
     private const val KEY_RUN = "run"
+    private const val KEY_AUTO_START = "auto_start"
+    private const val KEY_USER_STOPPED = "user_stopped"
     private const val POLL_INTERVAL_MS = 1000L
     private const val OVERALL_TIMEOUT_MS = 300_000L
     private val PARAM_KEY_REGEX = Regex("""^[A-Za-z_][A-Za-z0-9_]*$""")
@@ -261,6 +333,12 @@ object BotController {
     val state: StateFlow<BotControllerState> = _state.asStateFlow()
     private var prefs: SharedPreferences? = null
     private var observeJob: Job? = null
+
+    // Auto-start coordination: at most one attempt per process, plus at most
+    // one observer waiting for the runtime/terminal to become launchable.
+    private val autoStartLock = Any()
+    private var autoStartAttempted = false
+    private var autoStartJob: Job? = null
 
     fun init(context: Context) {
         if (initialized) return
@@ -286,12 +364,138 @@ object BotController {
         }
     }
 
+    /** Auto-start-on-launch preference (default ON). */
+    fun isAutoStartEnabled(context: Context): Boolean {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getBoolean(KEY_AUTO_START, true)
+    }
+
+    fun setAutoStartEnabled(context: Context, enabled: Boolean) {
+        val appCtx = context.applicationContext
+        init(appCtx)
+        synchronized(lock) {
+            val p = prefs ?: appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also { prefs = it }
+            p.edit().putBoolean(KEY_AUTO_START, enabled).apply()
+        }
+    }
+
+    private fun isUserStopped(context: Context): Boolean {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getBoolean(KEY_USER_STOPPED, false)
+    }
+
+    private fun setUserStopped(context: Context, stopped: Boolean) {
+        val appCtx = context.applicationContext
+        val p = prefs ?: appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also { prefs = it }
+        if (p.getBoolean(KEY_USER_STOPPED, false) == stopped) return
+        p.edit().putBoolean(KEY_USER_STOPPED, stopped).apply()
+    }
+
+    /**
+     * Start the active saved bot when the app/service comes up and the runtime
+     * is ready. Respects `auto_start` (default true) and the `user_stopped`
+     * flag set by [stop]; at most one attempt per process. If the runtime or
+     * terminal is not ready yet, waits on [RuntimeManager.state] without
+     * notifying and triggers once it becomes launchable. Safe to call from
+     * both [MainActivity] and [BridgeService].
+     */
+    fun maybeAutoStart(context: Context) {
+        val appCtx = context.applicationContext
+        BotStore.init(appCtx)
+        init(appCtx)
+        synchronized(autoStartLock) {
+            if (autoStartAttempted) return
+            if (autoStartJob?.isActive == true) return
+            autoStartJob = scope.launch { runAutoStart(appCtx) }
+        }
+    }
+
+    private suspend fun runAutoStart(appCtx: Context) {
+        if (!canAutoStartNow(appCtx)) return
+        val active = activeBot(appCtx) ?: return
+        if (runtimeLaunchable(appCtx)) {
+            triggerAutoStart(appCtx, active)
+            return
+        }
+        try {
+            JobManager.startPolling(appCtx)
+            RuntimeManager.refreshStatus(appCtx)
+        } catch (_: Exception) {
+            // Wait for a later runtime update instead.
+        }
+        if (runtimeLaunchable(appCtx)) {
+            triggerAutoStart(appCtx, active)
+            return
+        }
+        RuntimeManager.state.collectLatest {
+            if (autoStartAttempted) return@collectLatest
+            if (!canAutoStartNow(appCtx)) return@collectLatest
+            if (!runtimeLaunchable(appCtx)) return@collectLatest
+            val bot = activeBot(appCtx) ?: return@collectLatest
+            if (triggerAutoStart(appCtx, bot)) {
+                cancelAutoStartWait()
+            }
+        }
+    }
+
+    private fun canAutoStartNow(appCtx: Context): Boolean {
+        if (autoStartAttempted) return false
+        if (!isAutoStartEnabled(appCtx)) return false
+        if (isUserStopped(appCtx)) return false
+        val phase = _state.value.run.phase
+        if (phase == BotPhase.STARTING || phase == BotPhase.ATTACHING || phase == BotPhase.RUNNING) {
+            return false
+        }
+        return BotStore.state.value.activeBotId != null
+    }
+
+    private fun activeBot(appCtx: Context): BotInstance? {
+        val store = BotStore.state.value
+        val activeId = store.activeBotId ?: return null
+        return store.bots.firstOrNull { it.id == activeId }
+    }
+
+    private fun runtimeLaunchable(appCtx: Context): Boolean {
+        val rt = RuntimeManager.state.value
+        if (rt.runtimeRunning) return true
+        if (!rt.runtimeReady) return false
+        return try {
+            RuntimeManager.canLaunchMt5Terminal(appCtx)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun triggerAutoStart(appCtx: Context, bot: BotInstance): Boolean {
+        synchronized(autoStartLock) {
+            if (autoStartAttempted) return false
+            if (!isAutoStartEnabled(appCtx) || isUserStopped(appCtx)) return false
+            autoStartAttempted = true
+        }
+        return try {
+            start(appCtx, bot)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun cancelAutoStartWait() {
+        synchronized(autoStartLock) {
+            autoStartJob?.cancel()
+            autoStartJob = null
+        }
+    }
+
     fun start(context: Context, bot: BotInstance): Result<BotRun> {
         val appCtx = context.applicationContext
         ControlStore.init(appCtx)
         BotStore.init(appCtx)
         init(appCtx)
         JobManager.startPolling(appCtx)
+        setUserStopped(appCtx, false)
+        synchronized(autoStartLock) { autoStartAttempted = true }
+        cancelAutoStartWait()
 
         if (ControlStore.flags.value.killSwitch) {
             return Result.failure(
@@ -470,6 +674,8 @@ object BotController {
         ControlStore.init(appCtx)
         BotStore.init(appCtx)
         init(appCtx)
+        setUserStopped(appCtx, true)
+        cancelAutoStartWait()
         cancelObserver()
         return try {
             ControlStore.setPauseEntries(true)

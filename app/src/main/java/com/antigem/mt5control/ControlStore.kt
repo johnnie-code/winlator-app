@@ -24,10 +24,15 @@ object ControlStore {
     private const val KEY_GUARD_TRAILING_PTS = "guard_trailing_pts"
     private const val KEY_GUARD_TRAILING_STEP = "guard_trailing_step_pts"
     private const val KEY_PRICE_ALERTS = "price_alerts_json"
+    private const val KEY_CHART_SYMBOL = "chart_symbol"
+    private const val KEY_CHART_TF = "chart_timeframe"
+    private const val KEY_CHART_COUNT = "chart_count"
     private const val MAX_EVENTS = 200
     private const val MAX_ACTIONS = 50
     const val SCHEMA = 1
     const val OFFLINE_AFTER_MS = 15_000L
+    const val DEFAULT_CHART_COUNT = 160
+    const val MAX_CHART_BARS = 240
 
     private val lock = Any()
     private var prefs: SharedPreferences? = null
@@ -43,6 +48,13 @@ object ControlStore {
 
     private val _priceAlerts = MutableStateFlow<List<PriceAlert>>(emptyList())
     val priceAlerts: StateFlow<List<PriceAlert>> = _priceAlerts.asStateFlow()
+
+    private val _chartRequest = MutableStateFlow(ChartRequest(count = DEFAULT_CHART_COUNT))
+    val chartRequest: StateFlow<ChartRequest> = _chartRequest.asStateFlow()
+
+    private val _chart = MutableStateFlow(ChartState())
+    val chart: StateFlow<ChartState> = _chart.asStateFlow()
+    private var chartKey = ""
 
     // Invoked (outside the lock) when the kill switch transitions to true.
     @Volatile
@@ -78,7 +90,18 @@ object ControlStore {
                 trailingStepPts = p.getInt(KEY_GUARD_TRAILING_STEP, 50),
             )
             _priceAlerts.value = loadPriceAlertsLocked(p)
+            val chartTf = normalizeChartTimeframe(p.getString(KEY_CHART_TF, "M15") ?: "M15") ?: "M15"
+            _chartRequest.value = ChartRequest(
+                symbol = (p.getString(KEY_CHART_SYMBOL, "") ?: "").trim(),
+                timeframe = chartTf,
+                count = p.getInt(KEY_CHART_COUNT, DEFAULT_CHART_COUNT).coerceIn(1, MAX_CHART_BARS),
+            )
         }
+    }
+
+    fun normalizeChartTimeframe(tf: String): String? {
+        val t = tf.trim().uppercase()
+        return if (t in CHART_TIMEFRAMES) t else null
     }
 
     private fun persistLocked(f: ControlFlags) {
@@ -241,15 +264,90 @@ object ControlStore {
         prefs?.edit()?.putString(KEY_PRICE_ALERTS, arr.toString())?.apply()
     }
 
+    /** Update the chart request sent to the EA. Pass only the fields that change. */
+    fun setChartRequest(
+        symbol: String? = null,
+        timeframe: String? = null,
+        count: Int? = null,
+    ): ChartRequest {
+        synchronized(lock) {
+            val cur = _chartRequest.value
+            val nextSym = if (symbol != null) symbol.trim() else cur.symbol
+            val nextTf = if (timeframe != null) {
+                normalizeChartTimeframe(timeframe) ?: cur.timeframe
+            } else cur.timeframe
+            val nextCount = if (count != null) count.coerceIn(1, MAX_CHART_BARS) else cur.count
+            val next = ChartRequest(symbol = nextSym, timeframe = nextTf, count = nextCount)
+            if (next != cur) {
+                _chartRequest.value = next
+                persistChartRequestLocked(next)
+            }
+            return next
+        }
+    }
+
+    private fun persistChartRequestLocked(req: ChartRequest) {
+        prefs?.edit()
+            ?.putString(KEY_CHART_SYMBOL, req.symbol)
+            ?.putString(KEY_CHART_TF, req.timeframe)
+            ?.putInt(KEY_CHART_COUNT, req.count)
+            ?.apply()
+    }
+
+    private fun updateChartLocked(snapshot: Snapshot, now: Long) {
+        val meta = snapshot.chart
+        val fallbackEa = snapshot.ea
+        val sym = meta?.symbol?.takeIf { it.isNotBlank() }
+            ?: fallbackEa.symbol.takeIf { it.isNotBlank() && snapshot.bars.isNotEmpty() }
+            ?: return
+        val tf = meta?.timeframe?.takeIf { it.isNotBlank() }
+            ?: fallbackEa.timeframe.uppercase().removePrefix("PERIOD_").takeIf { it.isNotBlank() && snapshot.bars.isNotEmpty() }
+            ?: _chartRequest.value.timeframe
+
+        // Auto-select the EA symbol when the user has not chosen one yet.
+        if (_chartRequest.value.symbol.isBlank()) {
+            val next = _chartRequest.value.copy(symbol = sym)
+            _chartRequest.value = next
+            persistChartRequestLocked(next)
+        }
+
+        val key = sym.lowercase() + "|" + tf.uppercase()
+        val incoming = snapshot.bars
+        val merged = if (key == chartKey && _chart.value.bars.isNotEmpty() && incoming.isNotEmpty()) {
+            mergeBars(_chart.value.bars, incoming)
+        } else {
+            incoming
+        }
+        val cap = _chartRequest.value.count.coerceIn(1, MAX_CHART_BARS)
+        val trimmed = if (merged.size > cap) merged.takeLast(cap) else merged
+        chartKey = key
+        _chart.value = ChartState(
+            symbol = sym,
+            timeframe = tf.uppercase(),
+            count = meta?.count ?: trimmed.size,
+            bars = trimmed,
+            updatedAt = now,
+        )
+    }
+
+    private fun mergeBars(existing: List<OhlcBar>, incoming: List<OhlcBar>): List<OhlcBar> {
+        val byTime = LinkedHashMap<Long, OhlcBar>(existing.size + incoming.size)
+        for (b in existing) byTime[b.t] = b
+        for (b in incoming) byTime[b.t] = b
+        return byTime.values.sortedBy { it.t }
+    }
+
     /** Response body for GET /api/commands. */
     fun commandsJson(): String {
         val f: ControlFlags
         val g: RiskGuards
         val actions: List<TradeCommand>
+        val chartReq: ChartRequest
         synchronized(lock) {
             f = _flags.value
             g = _guards.value
             actions = pendingActions.toList()
+            chartReq = _chartRequest.value
         }
         val o = JSONObject()
         o.put("schema", SCHEMA)
@@ -280,6 +378,12 @@ object ControlStore {
             actionsArr.put(ao)
         }
         o.put("actions", actionsArr)
+
+        val chartObj = JSONObject()
+        chartObj.put("symbol", chartReq.symbol)
+        chartObj.put("timeframe", chartReq.timeframe)
+        chartObj.put("count", chartReq.count)
+        o.put("chart", chartObj)
         return o.toString()
     }
 
@@ -294,6 +398,7 @@ object ControlStore {
         val triggeredAlerts = mutableListOf<Pair<PriceAlert, Double>>()
         synchronized(lock) {
             snapshot = parsed.snapshot
+            updateChartLocked(parsed.snapshot, now)
             val appliedId = parsed.snapshot.ea.appliedActionId
             if (appliedId > 0L) {
                 pendingActions.removeAll { it.id <= appliedId }

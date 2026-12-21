@@ -70,10 +70,14 @@ object RuntimeManager {
     private const val KEY_PASSWORD = "broker_password"
     private const val KEY_SERVER = "broker_server"
     private const val KEY_PROFILES = "broker_profiles_json"
+    private const val ALLOWLIST_PROVISION_INTERVAL_MS = 10_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(RuntimeState())
     val state: StateFlow<RuntimeState> = _state.asStateFlow()
+    private val allowlistLock = Any()
+    private var lastAllowlistProvisionAt = 0L
+    private var lastAllowlistProvisionRunning = false
 
     fun getWorkspaceDir(context: Context): File =
         File(context.filesDir, "mt5_workspace").apply { mkdirs() }
@@ -94,15 +98,19 @@ object RuntimeManager {
             val installerOk = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
             val creds = loadBrokerCredentials(appCtx)
             val profiles = loadBrokerProfiles(appCtx)
+            val running = XServerDisplayActivity.isRunning()
             _state.update {
                 it.copy(
                     runtimeReady = rfsOk && container != null,
-                    runtimeRunning = XServerDisplayActivity.isRunning(),
+                    runtimeRunning = running,
                     containerId = container?.id,
                     installerDownloaded = installerOk,
                     brokerCredentials = creds,
                     brokerProfiles = profiles,
                 )
+            }
+            if (container != null) {
+                maybeProvisionAllowlist(container, getWorkspaceDir(appCtx), running)
             }
         } catch (e: Exception) {
             _state.update { it.copy(errorMessage = "Runtime check failed: ${e.message}") }
@@ -444,6 +452,22 @@ object RuntimeManager {
         }
     }
 
+    /**
+     * True when the MT5 PC is already running, or its container has an
+     * installed terminal or a downloaded installer ready for [launchMt5Terminal].
+     * Purely checks local state; never starts or downloads anything.
+     */
+    fun canLaunchMt5Terminal(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        if (XServerDisplayActivity.isRunning()) return true
+        val rootFS = RootFS.find(appCtx)
+        if (!rootFS.isValid || rootFS.version < RootFSInstaller.LATEST_VERSION) return false
+        val container = findDeskContainer(ContainerManager(appCtx)) ?: return false
+        if (findTerminalInContainer(container)) return true
+        val installer = getInstallerFile(appCtx)
+        return installer.isFile && installer.length() > 100_000L
+    }
+
     fun launchMt5Terminal(context: Context): Boolean {
         val appCtx = context.applicationContext
         ensureBackgroundProtection(appCtx)
@@ -464,13 +488,10 @@ object RuntimeManager {
 
         // MT5 blocks WebRequest until the bridge URL is allowlisted in each
         // terminal's config/common.ini (Tools > Options > Expert Advisors).
-        // Provision it while the terminal is still stopped: MT5 reads the file
-        // only at startup. Never block launch if this fails.
-        try {
-            Mt5WebRequestAllowlist.patchContainer(container.rootDir)
-        } catch (e: Exception) {
-            android.util.Log.w("Mt5WebReqAllow", "Launch-time allowlist patch failed: ${e.message}")
-        }
+        // Provision every mounted drive and refresh the restart-proof snapshot
+        // while the terminal is still stopped: MT5 reads the file only at
+        // startup and rewrites it on exit. Never block launch if this fails.
+        provisionMt5Allowlist(container, workspaceDir, patchLive = true)
 
         val hasInstalledMt5 = findTerminalInContainer(container)
         val hasInstaller = getInstallerFile(appCtx).let { it.isFile && it.length() > 100_000L }
@@ -510,35 +531,138 @@ object RuntimeManager {
 
     /**
      * Self-service fix for the MT5 "WebRequest failed (error 4014)" whitelist
-     * error: writes the bridge URL into every terminal's config/common.ini.
-     * MT5 only reads common.ini at startup, so the terminal must be restarted
-     * (Stop then Launch) for the change to take effect.
+     * error: writes both origins into every terminal's config/common.ini across
+     * all mounted drives and refreshes the restart-proof snapshot. MT5 only reads
+     * common.ini at startup, so the terminal must be restarted (Stop then Launch)
+     * for the change to take effect. While the PC session is running the live
+     * file is left alone (MT5 rewrites it on exit) and only the snapshot is
+     * refreshed; watch.bat reapplies it around its next terminal restart.
      *
-     * @return number of terminal config files patched/created (0 if none).
+     * @return number of terminal config files patched/created (or covered by the
+     *   snapshot while running); 0 if none.
      */
     fun repairMt5WebRequestPermission(context: Context): Int {
         val appCtx = context.applicationContext
         return try {
+            val workspaceDir = getWorkspaceDir(appCtx)
             val container = findDeskContainer(ContainerManager(appCtx)) ?: return 0
-            Mt5WebRequestAllowlist.patchContainer(container.rootDir)
+            val running = XServerDisplayActivity.isRunning()
+            val patched = provisionMt5Allowlist(container, workspaceDir, patchLive = !running)
+            if (running) {
+                if (!Mt5WebRequestAllowlist.snapshotFile(workspaceDir).isFile) {
+                    0
+                } else {
+                    val roots = mt5AllowlistRoots(container, workspaceDir)
+                    Mt5WebRequestAllowlist.findTerminalDirs(container.rootDir, roots).size
+                }
+            } else {
+                patched
+            }
         } catch (e: Exception) {
             _state.update { it.copy(errorMessage = "WebRequest repair failed: ${e.message}") }
             0
         }
     }
 
-    /** True when some terminal's common.ini already lists the bridge URL. */
+    /**
+     * Refreshes the restart-proof allowlist snapshot from the current terminal
+     * config without touching live terminal files. Called by JobManager before
+     * queuing attach/compile jobs so watch.bat can re-apply it after restarting
+     * MT5. Returns true when the snapshot exists afterwards.
+     */
+    fun refreshAllowlistSnapshot(context: Context): Boolean {
+        return try {
+            val appCtx = context.applicationContext
+            val workspaceDir = getWorkspaceDir(appCtx)
+            val container = findDeskContainer(ContainerManager(appCtx))
+            provisionMt5Allowlist(container, workspaceDir, patchLive = false)
+            Mt5WebRequestAllowlist.snapshotFile(workspaceDir).isFile
+        } catch (e: Exception) {
+            android.util.Log.w("Mt5WebReqAllow", "Allowlist snapshot refresh failed: ${e.message}")
+            false
+        }
+    }
+
+    /** True when some terminal's common.ini lists both the relay and bridge origins. */
     fun isMt5BridgeUrlAllowed(context: Context): Boolean {
         return try {
             val appCtx = context.applicationContext
+            val workspaceDir = getWorkspaceDir(appCtx)
             val container = findDeskContainer(ContainerManager(appCtx)) ?: return false
+            val roots = mt5AllowlistRoots(container, workspaceDir)
             // Green only when BOTH origins are allowlisted: the relay origin the
             // EA uses by default and the loopback fallback.
-            Mt5WebRequestAllowlist.isRelayOriginAllowed(container.rootDir) &&
-                Mt5WebRequestAllowlist.isBridgeUrlAllowed(container.rootDir)
+            Mt5WebRequestAllowlist.isRelayOriginAllowed(container.rootDir, roots) &&
+                Mt5WebRequestAllowlist.isBridgeUrlAllowed(container.rootDir, extraRoots = roots)
         } catch (_: Exception) {
             false
         }
+    }
+
+    /** Drive roots (mapped container drives + shared D: workspace) that may hold terminals. */
+    private fun mt5AllowlistRoots(container: Container, workspaceDir: File): List<File> {
+        val roots = LinkedHashSet<File>()
+        roots.add(workspaceDir)
+        try {
+            for (drive in container.drivesIterator()) {
+                val dir = File(drive.path)
+                if (dir.isDirectory) roots.add(dir)
+            }
+        } catch (_: Exception) {
+        }
+        return roots.toList()
+    }
+
+    /**
+     * Patches terminal allowlists across all drive roots when [patchLive] is
+     * true and always refreshes the restart-proof snapshot. Live files are never
+     * patched while the terminal is known running.
+     */
+    private fun provisionMt5Allowlist(container: Container?, workspaceDir: File, patchLive: Boolean): Int {
+        return try {
+            val roots = if (container != null) {
+                mt5AllowlistRoots(container, workspaceDir)
+            } else {
+                listOf(workspaceDir)
+            }
+            var patched = 0
+            if (patchLive && container != null) {
+                patched = Mt5WebRequestAllowlist.patchContainer(
+                    container.rootDir,
+                    Mt5WebRequestAllowlist.DEFAULT_URLS,
+                    roots,
+                )
+            }
+            Mt5WebRequestAllowlist.writeSnapshot(
+                workspaceDir,
+                container?.rootDir,
+                roots,
+            )
+            patched
+        } catch (e: Exception) {
+            android.util.Log.w("Mt5WebReqAllow", "Allowlist provisioning failed: ${e.message}")
+            0
+        }
+    }
+
+    /** Throttled allowlist maintenance from refreshStatus (runs every ~3s tick). */
+    private fun maybeProvisionAllowlist(container: Container, workspaceDir: File, running: Boolean) {
+        val now = System.currentTimeMillis()
+        val shouldRun = synchronized(allowlistLock) {
+            if (running == lastAllowlistProvisionRunning &&
+                now - lastAllowlistProvisionAt < ALLOWLIST_PROVISION_INTERVAL_MS
+            ) {
+                false
+            } else {
+                lastAllowlistProvisionRunning = running
+                lastAllowlistProvisionAt = now
+                true
+            }
+        }
+        if (!shouldRun) return
+        // While the Wine PC session is alive MT5 may rewrite common.ini on exit,
+        // so only refresh the snapshot; watch.bat reapplies it around restarts.
+        provisionMt5Allowlist(container, workspaceDir, patchLive = !running)
     }
 
     private fun bringRunningDeskToFront(appCtx: Context): Boolean {

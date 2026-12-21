@@ -76,6 +76,11 @@ int      g_digits        = 5;              // symbol digits
 double   g_point         = 0.0;            // symbol point size
 bool     g_symbol_ok     = false;          // symbol validated in OnInit
 
+//--- chart request (updated from /api/commands "chart" object) ------
+string          g_chart_symbol = "";         // requested chart symbol (default g_symbol)
+ENUM_TIMEFRAMES g_chart_tf     = PERIOD_M15; // requested chart timeframe (default InpTimeframe)
+int             g_chart_count  = 120;        // requested bars, clamped 1..240
+
 int      g_h_ema_fast    = INVALID_HANDLE; // fast trend EMA handle
 int      g_h_ema_slow    = INVALID_HANDLE; // slow trend EMA handle
 int      g_h_rsi         = INVALID_HANDLE; // reversion RSI handle
@@ -125,6 +130,45 @@ string StrategyName()
    if(InpStrategy == STRAT_REVERSION)
       return("Mean Reversion (RSI" + IntegerToString(InpRsiPeriod) + ")");
    return("Unknown");
+}
+
+
+//--- chart timeframe helpers: protocol labels M1..D1 <-> ENUM_TIMEFRAMES
+string TimeframeLabel(const ENUM_TIMEFRAMES tf)
+{
+   switch(tf)
+   {
+      case PERIOD_M1:  return("M1");
+      case PERIOD_M5:  return("M5");
+      case PERIOD_M15: return("M15");
+      case PERIOD_M30: return("M30");
+      case PERIOD_H1:  return("H1");
+      case PERIOD_H4:  return("H4");
+      case PERIOD_D1:  return("D1");
+   }
+   string s = EnumToString(tf);
+   if(StringLen(s) > 7 && StringSubstr(s, 0, 7) == "PERIOD_")
+      s = StringSubstr(s, 7);
+   return(s);
+}
+
+
+bool ParseChartTimeframe(const string raw, ENUM_TIMEFRAMES &out)
+{
+   string s = raw;
+   StringTrimLeft(s);
+   StringTrimRight(s);
+   StringToUpper(s);
+   if(StringLen(s) > 7 && StringSubstr(s, 0, 7) == "PERIOD_")
+      s = StringSubstr(s, 7);
+   if(s == "M1")  { out = PERIOD_M1;  return(true); }
+   if(s == "M5")  { out = PERIOD_M5;  return(true); }
+   if(s == "M15") { out = PERIOD_M15; return(true); }
+   if(s == "M30") { out = PERIOD_M30; return(true); }
+   if(s == "H1")  { out = PERIOD_H1;  return(true); }
+   if(s == "H4")  { out = PERIOD_H4;  return(true); }
+   if(s == "D1")  { out = PERIOD_D1;  return(true); }
+   return(false);
 }
 
 
@@ -244,6 +288,11 @@ int OnInit()
    g_symbol    = want;
    g_digits    = (int)SymbolInfoInteger(g_symbol, SYMBOL_DIGITS);
    g_point     = SymbolInfoDouble(g_symbol, SYMBOL_POINT);
+
+   //--- chart default: EA symbol + strategy timeframe, 120 bars
+   g_chart_symbol = g_symbol;
+   g_chart_tf     = (InpTimeframe == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : InpTimeframe;
+   g_chart_count  = 120;
 
    //--- config sanity (fail loudly instead of trading with bad sizes)
    if(InpMagic <= 0)
@@ -565,6 +614,40 @@ void ApplyCommands(const string json)
          g_guard_trailing_pts = (int)MathMax(0, (int)gv);
       if(JsonGetLong(guards_block, "trailing_step", gv))
          g_guard_trailing_step = (int)MathMax(1, (int)gv);
+   }
+
+   //--- 5b) chart request (symbol / timeframe / count for /api/state bars)
+   string chart_block = "";
+   if(JsonExtractBlock(json, "chart", '{', '}', chart_block))
+   {
+      string csym = "";
+      if(JsonGetString(chart_block, "symbol", csym))
+      {
+         StringTrimLeft(csym);
+         StringTrimRight(csym);
+         if(StringLen(csym) > 0)
+         {
+            //--- make sure the broker symbol is selected; ignore failures
+            if(csym == g_chart_symbol)
+               SymbolSelect(csym, true);
+            else if(SymbolSelect(csym, true))
+               g_chart_symbol = csym;
+         }
+      }
+      string ctf = "";
+      if(JsonGetString(chart_block, "timeframe", ctf))
+      {
+         ENUM_TIMEFRAMES parsed_tf = PERIOD_CURRENT;
+         if(ParseChartTimeframe(ctf, parsed_tf))
+            g_chart_tf = parsed_tf;
+      }
+      long ccnt = 0;
+      if(JsonGetLong(chart_block, "count", ccnt))
+      {
+         if(ccnt < 1)   ccnt = 1;
+         if(ccnt > 240) ccnt = 240;
+         g_chart_count = (int)ccnt;
+      }
    }
 
    //--- 6) trade actions array
@@ -1199,7 +1282,7 @@ string BuildStateJson()
    //--- quotes (up to 12 Market Watch symbols)
    s += BuildQuotesJson();
 
-   //--- bars (last 60 M15 bars for chart symbol)
+   //--- chart meta + bars (last g_chart_count bars of requested symbol/timeframe)
    s += BuildBarsJson();
 
    //--- history (last 25 closed deals)
@@ -2009,25 +2092,28 @@ void EnforceGuards()
 //+------------------------------------------------------------------+
 string BuildQuotesJson()
 {
-   string candidates[13];
-   candidates[0]  = g_symbol;
-   candidates[1]  = "EURUSD";
-   candidates[2]  = "GBPUSD";
-   candidates[3]  = "USDJPY";
-   candidates[4]  = "XAUUSD";
-   candidates[5]  = "USDCHF";
-   candidates[6]  = "AUDUSD";
-   candidates[7]  = "USDCAD";
-   candidates[8]  = "NZDUSD";
-   candidates[9]  = "EURJPY";
-   candidates[10] = "GBPJPY";
-   candidates[11] = "BTCUSD";
-   candidates[12] = "Volatility 75 Index";
+   string candidates[16];
+   int nc = 0;
+   candidates[nc++] = g_symbol;
+   if(StringLen(g_chart_symbol) > 0)
+      candidates[nc++] = g_chart_symbol;
+   candidates[nc++] = "EURUSD";
+   candidates[nc++] = "GBPUSD";
+   candidates[nc++] = "USDJPY";
+   candidates[nc++] = "XAUUSD";
+   candidates[nc++] = "USDCHF";
+   candidates[nc++] = "AUDUSD";
+   candidates[nc++] = "USDCAD";
+   candidates[nc++] = "NZDUSD";
+   candidates[nc++] = "EURJPY";
+   candidates[nc++] = "GBPJPY";
+   candidates[nc++] = "BTCUSD";
+   candidates[nc++] = "Volatility 75 Index";
 
    string out = ",\"quotes\":[";
    int written = 0;
    string seen = "|";
-   for(int i = 0; i < 13 && written < 12; i++)
+   for(int i = 0; i < nc && written < 16; i++)
    {
       string sym = candidates[i];
       if(StringLen(sym) == 0) continue;
@@ -2061,10 +2147,27 @@ string BuildQuotesJson()
 
 string BuildBarsJson()
 {
+   string sym = g_chart_symbol;
+   if(StringLen(sym) == 0)
+      sym = g_symbol;
+   int count = g_chart_count;
+   if(count < 1)   count = 1;
+   if(count > 240) count = 240;
+
+   int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   if(digits <= 0 || digits > 10)
+      digits = g_digits;
+   if(digits <= 0 || digits > 10)
+      digits = 5;
+
    MqlRates rates[];
    ArraySetAsSeries(rates, false);
-   int copied = CopyRates(g_symbol, PERIOD_M15, 0, 60, rates);
-   string out = ",\"bars\":[";
+   int copied = CopyRates(sym, g_chart_tf, 0, count, rates);
+
+   string out = ",\"chart\":{\"symbol\":\"" + Escape(sym) +
+                "\",\"timeframe\":\"" + TimeframeLabel(g_chart_tf) +
+                "\",\"count\":" + IntegerToString(count) + "}";
+   out += ",\"bars\":[";
    if(copied > 0)
    {
       for(int i = 0; i < copied; i++)
@@ -2072,10 +2175,11 @@ string BuildBarsJson()
          if(i > 0) out += ",";
          out += "{";
          out += "\"t\":" + IntegerToString(ServerToEpochMs(rates[i].time));
-         out += ",\"o\":" + Num(rates[i].open, g_digits);
-         out += ",\"h\":" + Num(rates[i].high, g_digits);
-         out += ",\"l\":" + Num(rates[i].low, g_digits);
-         out += ",\"c\":" + Num(rates[i].close, g_digits);
+         out += ",\"o\":" + Num(rates[i].open, digits);
+         out += ",\"h\":" + Num(rates[i].high, digits);
+         out += ",\"l\":" + Num(rates[i].low, digits);
+         out += ",\"c\":" + Num(rates[i].close, digits);
+         out += ",\"v\":" + IntegerToString((long)rates[i].tick_volume);
          out += "}";
       }
    }
