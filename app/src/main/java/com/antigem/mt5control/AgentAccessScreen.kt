@@ -390,6 +390,14 @@ fun AgentAccessScreen(
                 )
             }
 
+            // ---- Kronos AI forecast (Render) ----
+            item {
+                KronosConfigCard(
+                    onShowMessage = onShowMessage,
+                    copyText = copyText,
+                )
+            }
+
             // ---- Controls ----
             item {
                 GlassCard(
@@ -754,6 +762,152 @@ fun AgentAccessScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun KronosConfigCard(
+    onShowMessage: (String) -> Unit,
+    copyText: (String, String) -> Unit,
+) {
+    val context = LocalContext.current
+    val mt = MaterialTheme.mtColors
+    val url = KronosConfig.kronosUrl(context)
+    val tokenPresent = KronosConfig.isConfigured(context)
+    val token = KronosConfig.kronosToken(context)
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    var testOk by remember { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val statusColor = if (tokenPresent) CrimsonPalette.SuccessGreen else CrimsonPalette.Amber
+    val statusLabel = if (tokenPresent) "TOKEN SET" else "NO TOKEN"
+
+    GlassCard(
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "KRONOS AI FORECAST (RENDER)",
+                    style = MtType.labelEyebrow,
+                    color = mt.secondaryDeep,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "Kronos forecast service",
+                    style = MtType.titleMd,
+                    color = mt.ink,
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = statusColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(statusColor),
+                    )
+                    Text(
+                        text = statusLabel,
+                        style = MtType.labelChip,
+                        color = statusColor,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Optional AI price forecast overlay on the Charts tab and Kronos bias filter for the MT5 EA.",
+            style = MtType.bodySm,
+            color = mt.ink2,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        AgentUrlRow(
+            label = "KRONOS URL",
+            url = url,
+            onCopy = { copyText("Kronos URL", url) },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = if (tokenPresent) "API token: configured (hidden)" else "API token: not configured",
+            style = MtType.caption,
+            color = if (tokenPresent) CrimsonPalette.SuccessGreen else CrimsonPalette.Amber,
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    if (testing) return@OutlinedButton
+                    testing = true
+                    testResult = null
+                    testOk = null
+                    scope.launch {
+                        val res = KronosClient.checkHealth(context)
+                        testing = false
+                        res.fold(
+                            onSuccess = { json ->
+                                val ok = json.optBoolean("ok", true)
+                                val loaded = json.optBoolean("model_loaded", false)
+                                val loading = json.optBoolean("model_loading", false)
+                                val status = json.optString("status", "")
+                                val msg = when {
+                                    !ok -> "Health check failed"
+                                    loaded -> "Healthy · model loaded"
+                                    loading -> "Healthy · model loading (cold start)"
+                                    status.isNotBlank() -> "Healthy · $status"
+                                    else -> "Healthy"
+                                }
+                                testOk = ok
+                                testResult = msg
+                            },
+                            onFailure = { err ->
+                                testOk = false
+                                testResult = err.message ?: "Health check failed"
+                            },
+                        )
+                    }
+                },
+                enabled = !testing,
+            ) {
+                Text(
+                    text = if (testing) "Checking…" else "Check health",
+                    style = MtType.labelChip,
+                )
+            }
+            Text(
+                text = if (tokenPresent) "Token provided by build/render env" else "Set CRIMSON_KRONOS_TOKEN and rebuild",
+                style = MtType.caption,
+                color = mt.ink3,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        val resultText = testResult
+        if (!resultText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = resultText,
+                style = MtType.bodySm,
+                color = if (testOk == true) CrimsonPalette.SuccessGreen else CrimsonPalette.LossRed,
+            )
+        }
     }
 }
 

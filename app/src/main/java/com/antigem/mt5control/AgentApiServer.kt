@@ -634,6 +634,7 @@ object AgentApiServer {
         429 -> "Too Many Requests"
         431 -> "Request Header Fields Too Large"
         500 -> "Internal Server Error"
+        502 -> "Bad Gateway"
         503 -> "Service Unavailable"
         504 -> "Gateway Timeout"
         else -> "OK"
@@ -1277,6 +1278,8 @@ object AgentApiServer {
 
             "control" -> handleControl(method, rest, body)
 
+            "kronos" -> handleKronos(method, rest, query)
+
             "events", "notifications" -> handleNotifications(method, rest, query, body)
 
             else -> notFound()
@@ -1376,6 +1379,23 @@ object AgentApiServer {
         } ?: cur.count
 
         val startedAt = System.currentTimeMillis()
+        val cs = waitForChartState(symbol, timeframe, count, startedAt)
+        val o = JSONObject()
+        o.put("ok", true)
+        o.put("symbol", cs.symbol)
+        o.put("timeframe", cs.timeframe)
+        val arr = JSONArray()
+        for (b in cs.bars) arr.put(barToJson(b))
+        o.put("bars", arr)
+        return json(o)
+    }
+
+    private fun waitForChartState(
+        symbol: String,
+        timeframe: String,
+        count: Int,
+        startedAt: Long,
+    ): ChartState {
         ControlStore.setChartRequest(symbol = symbol, timeframe = timeframe, count = count)
         val deadline = startedAt + 3000L
         while (true) {
@@ -1385,14 +1405,7 @@ object AgentApiServer {
                 cs.symbol.equals(symbol, ignoreCase = true) &&
                 cs.timeframe.equals(timeframe, ignoreCase = true)
             ) {
-                val o = JSONObject()
-                o.put("ok", true)
-                o.put("symbol", cs.symbol)
-                o.put("timeframe", cs.timeframe)
-                val arr = JSONArray()
-                for (b in cs.bars) arr.put(barToJson(b))
-                o.put("bars", arr)
-                return json(o)
+                return cs
             }
             val online = ControlStore.ui.value.online
             if (!online) throw ApiError(503, "ea_offline")
@@ -1405,6 +1418,154 @@ object AgentApiServer {
         }
         if (!ControlStore.ui.value.online) throw ApiError(503, "ea_offline")
         throw ApiError(504, "chart_timeout")
+    }
+
+    // ---------------------------------------------------------------------
+    // Kronos forecast + accuracy
+    // ---------------------------------------------------------------------
+
+    private fun handleKronos(
+        method: String,
+        rest: List<String>,
+        query: Map<String, String>,
+    ): ApiResponse {
+        if (rest.size != 1) return notFound()
+        return when (rest[0]) {
+            "forecast" -> {
+                if (method != "GET") return methodNotAllowed("GET")
+                handleKronosForecast(query)
+            }
+
+            "accuracy" -> {
+                if (method != "GET") return methodNotAllowed("GET")
+                handleKronosAccuracy(query)
+            }
+
+            else -> notFound()
+        }
+    }
+
+    private fun handleKronosForecast(query: Map<String, String>): ApiResponse {
+        val context = ctx()
+        val cur = ControlStore.chartRequest.value
+        val eaSnap = ControlStore.ui.value.snapshot
+        val symbol = query["symbol"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: cur.symbol.takeIf { it.isNotBlank() }
+            ?: eaSnap?.ea?.symbol?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return badRequest("missing_field: symbol")
+        val timeframe = query["timeframe"]?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            ControlStore.normalizeChartTimeframe(it) ?: return badRequest("invalid_timeframe")
+        } ?: cur.timeframe
+        if (ControlStore.normalizeChartTimeframe(timeframe) == null) return badRequest("invalid_timeframe")
+        val count = query["count"]?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            val n = it.toLongOrNull() ?: return badRequest("invalid_count")
+            if (n < 1L || n > ControlStore.MAX_CHART_BARS.toLong()) {
+                return badRequest("invalid_count (1..${ControlStore.MAX_CHART_BARS})")
+            }
+            n.toInt()
+        } ?: cur.count
+        val predLen = query["pred_len"]?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            val n = it.toLongOrNull() ?: return badRequest("invalid_pred_len")
+            if (n < 1L || n > 120L) return badRequest("invalid_pred_len (1..120)")
+            n.toInt()
+        } ?: 24
+        val sampleCount = query["sample_count"]?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            val n = it.toLongOrNull() ?: return badRequest("invalid_sample_count")
+            if (n < 1L || n > 8L) return badRequest("invalid_sample_count (1..8)")
+            n.toInt()
+        } ?: 3
+
+        val startedAt = System.currentTimeMillis()
+        val cs = waitForChartState(symbol, timeframe, count, startedAt)
+        if (cs.bars.size < 32) {
+            throw ApiError(400, "insufficient_bars (need at least 32, got ${cs.bars.size})")
+        }
+        if (!ControlStore.ui.value.online) throw ApiError(503, "ea_offline")
+
+        val result = try {
+            kotlinx.coroutines.runBlocking {
+                KronosClient.fetchForecast(
+                    context = context,
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    bars = cs.bars,
+                    predLen = predLen,
+                    sampleCount = sampleCount,
+                )
+            }
+        } catch (e: Exception) {
+            throw ApiError(502, "kronos_failed")
+        }
+        val res = result.getOrElse { throw ApiError(502, "kronos_failed") }
+        try {
+            KronosStore.recordExternalForecast(context, symbol, timeframe, cs.bars, res)
+        } catch (_: Exception) {
+            // Caching/accuracy persistence must not fail the forecast response.
+        }
+
+        val o = JSONObject()
+        o.put("ok", true)
+        o.put("symbol", symbol)
+        o.put("timeframe", timeframe)
+        o.put("pred_len", res.predLen)
+        val fArr = JSONArray()
+        for (b in res.forecast) {
+            val bo = JSONObject()
+            bo.put("t", b.t)
+            bo.put("o", b.o)
+            bo.put("h", b.h)
+            bo.put("l", b.l)
+            bo.put("c", b.c)
+            bo.put("v", b.v)
+            fArr.put(bo)
+        }
+        o.put("forecast", fArr)
+        val bArr = JSONArray()
+        for (p in res.band) {
+            val po = JSONObject()
+            po.put("t", p.t)
+            po.put("lo", p.lo)
+            po.put("hi", p.hi)
+            bArr.put(po)
+        }
+        o.put("band", bArr)
+        o.put("bias", res.bias.ifBlank { "neutral" })
+        o.put("expected_change_pct", res.expectedChangePct)
+        o.put("confidence", res.confidence)
+        o.put("model", res.model)
+        o.put("generated_at", res.generatedAt)
+        return json(o)
+    }
+
+    private fun handleKronosAccuracy(query: Map<String, String>): ApiResponse {
+        val context = ctx()
+        val filterSymbol = query["symbol"]?.trim()?.takeIf { it.isNotEmpty() }
+        val filterTf = query["timeframe"]?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            ControlStore.normalizeChartTimeframe(it) ?: return badRequest("invalid_timeframe")
+        }
+        try {
+            KronosStore.init(context)
+        } catch (_: Exception) {
+        }
+        val stats = KronosStore.accuracyList().filter { st ->
+            (filterSymbol == null || st.symbol.equals(filterSymbol, ignoreCase = true)) &&
+                (filterTf == null || st.timeframe.equals(filterTf, ignoreCase = true))
+        }
+        val o = JSONObject()
+        o.put("ok", true)
+        val arr = JSONArray()
+        for (st in stats) {
+            val so = JSONObject()
+            so.put("symbol", st.symbol)
+            so.put("timeframe", st.timeframe)
+            so.put("evaluated", st.evaluated)
+            so.put("direction_hit_rate", st.directionHitRate)
+            so.put("mae_pct", st.maePct)
+            so.put("updated_at", st.updatedAt)
+            arr.put(so)
+        }
+        o.put("stats", arr)
+        return json(o)
     }
 
     // ---------------------------------------------------------------------

@@ -175,3 +175,68 @@ Response:
 - Each bar is `{t,o,h,l,c,v}`: `t` is bar open time in epoch ms UTC, `v` is tick volume. The last bar is the still-forming bar and moves between pushes.
 - HTTP 503 `{"ok":false,"error":"ea_offline"}` when the EA is offline or stops reporting during the wait; HTTP 504 `{"ok":false,"error":"chart_timeout"}` when the EA is online but no matching chart meta/bars arrive within 3 s (for example an older EA build that ignores the `chart` command).
 - The same request is also persisted in the Android app and editable from the **Charts** tab (symbol and timeframe chips); `GET /v1/state?full=1` now includes `bars[].v` and the `snapshot.chart` meta object.
+
+## Kronos AI forecast and accuracy
+
+Kronos is an optional AI forecast layer. The Python FastAPI service in `kronos/` runs the Kronos-mini K-line model on Render (`https://crimsondesk-kronos.onrender.com`) and is called by the Android app. The service and the app's token are configured via Render env vars / Android build config; never put the token in source.
+
+### Forecast — `GET /v1/kronos/forecast`
+
+`GET /v1/kronos/forecast?symbol=EURUSD&timeframe=M15&count=160&pred_len=24&sample_count=3`
+
+- `symbol` defaults to the current chart request or EA symbol; `timeframe` defaults to the current selection (`M1|M5|M15|M30|H1|H4|D1`); `count` 1..240 (at least 32 bars are needed); `pred_len` 1..120 (default 24); `sample_count` 1..8 (default 3).
+- The route reuses the same EA chart-wait logic as `GET /v1/chart` (sets the chart request and waits up to 3 s for fresh matching bars from `/api/state`).
+- Errors:
+  - `400` invalid parameters or `insufficient_bars` (fewer than 32 bars).
+  - `503 {"ok":false,"error":"ea_offline"}` when the MT5 EA is offline.
+  - `504 {"ok":false,"error":"chart_timeout"}` when no fresh matching chart bars arrive in time.
+  - `502 {"ok":false,"error":"kronos_failed"}` when the Render Kronos service is unreachable, loading the model (503 `model_loading`), or fails inference.
+
+Response:
+
+```json
+{
+  "ok": true,
+  "symbol": "EURUSD",
+  "timeframe": "M15",
+  "pred_len": 24,
+  "forecast": [{"t": 1766000900000, "o": 1.0815, "h": 1.0818, "l": 1.0813, "c": 1.0817, "v": 1000.0}],
+  "band": [{"t": 1766000900000, "lo": 1.0798, "hi": 1.0836}],
+  "bias": "bullish",
+  "expected_change_pct": 0.14,
+  "confidence": 0.62,
+  "model": "NeoQuasar/Kronos-mini",
+  "generated_at": 1766000000000
+}
+```
+
+- `bias` is `bullish` when `expected_change_pct >= +0.05`, `bearish` when `<= -0.05`, otherwise `neutral`.
+- `band` carries p10/p90 close bounds for each forecast bar.
+- A successful forecast is also recorded by the app's forecast accuracy tracker.
+
+### Accuracy — `GET /v1/kronos/accuracy`
+
+`GET /v1/kronos/accuracy?symbol=EURUSD&timeframe=M15` (both filters optional; omit them to list every tracked symbol/timeframe).
+
+```json
+{
+  "ok": true,
+  "stats": [
+    {
+      "symbol": "EURUSD",
+      "timeframe": "M15",
+      "evaluated": 12,
+      "direction_hit_rate": 66.7,
+      "mae_pct": 0.21,
+      "updated_at": 1766003600000
+    }
+  ]
+}
+```
+
+- Forecasts are scored only once their target bar exists and has closed (the still-forming bar is excluded). A direction hit is the sign of the predicted move matching the realized move (tiny moves below 0.01% are counted separately/ignored for direction, while still contributing to error).
+- `direction_hit_rate` is a percentage 0..100; `mae_pct` is the mean absolute percentage error of predicted close vs actual close.
+
+### EA `InpKronosBias` filter
+
+The MT5 EA (`MT5Control.mq5`, v1.1.3) has optional inputs `InpKronosBias` (default `false`) and `InpKronosMinConfidence` (default `55.0`). When enabled, the app includes a fresh `"kronos":{"symbol","timeframe","bias","confidence","expected_change_pct","generated_at"}` object in `/api/commands` and the EA blocks only new entries: missing/stale/mismatched or low-confidence forecasts block all new entries, `bullish` blocks sells, `bearish` blocks buys, `neutral` allows both; closes and existing positions are unaffected. State JSON exposes `"kronos":{"enabled","bias","confidence","blocked_side","fresh"}`. See `docs/KRONOS.md` for full details.

@@ -621,6 +621,62 @@ object AgentApiDocs {
             ),
         )
 
+        val kronosBar = objectSchema(
+            listOf("t", "o", "h", "l", "c", "v"),
+            "t" to integerType("Bar open time, epoch ms UTC"),
+            "o" to numberType(),
+            "h" to numberType(),
+            "l" to numberType(),
+            "c" to numberType(),
+            "v" to numberType(),
+        )
+        val kronosBand = objectSchema(
+            listOf("t", "lo", "hi"),
+            "t" to integerType("Bar open time, epoch ms UTC"),
+            "lo" to numberType().put("description", "p10 close"),
+            "hi" to numberType().put("description", "p90 close"),
+        )
+        s.put(
+            "KronosForecastResponse",
+            objectSchema(
+                listOf(
+                    "ok", "symbol", "timeframe", "pred_len", "forecast", "band",
+                    "bias", "expected_change_pct", "confidence", "model", "generated_at",
+                ),
+                "ok" to boolTrue(),
+                "symbol" to stringType(),
+                "timeframe" to enumOf(*CHART_TIMEFRAMES.toTypedArray()),
+                "pred_len" to integerType(),
+                "forecast" to JSONObject().put("type", "array").put("items", kronosBar),
+                "band" to JSONObject().put("type", "array").put("items", kronosBand),
+                "bias" to enumOf("bullish", "bearish", "neutral"),
+                "expected_change_pct" to numberType(),
+                "confidence" to numberType(),
+                "model" to stringType(),
+                "generated_at" to integerType(),
+            ),
+        )
+        s.put(
+            "KronosAccuracyStat",
+            objectSchema(
+                listOf("symbol", "timeframe", "evaluated", "direction_hit_rate", "mae_pct", "updated_at"),
+                "symbol" to stringType(),
+                "timeframe" to enumOf(*CHART_TIMEFRAMES.toTypedArray()),
+                "evaluated" to integerType(),
+                "direction_hit_rate" to numberType(),
+                "mae_pct" to numberType(),
+                "updated_at" to integerType(),
+            ),
+        )
+        s.put(
+            "KronosAccuracyResponse",
+            objectSchema(
+                listOf("ok", "stats"),
+                "ok" to boolTrue(),
+                "stats" to JSONObject().put("type", "array").put("items", ref("KronosAccuracyStat")),
+            ),
+        )
+
         s.put("StatusResponse", buildStatusSchema())
         s.put("StateResponse", buildStateSchema())
 
@@ -1351,6 +1407,57 @@ object AgentApiDocs {
                 ),
         )
 
+        paths.put(
+            "/v1/kronos/forecast",
+            JSONObject().put(
+                "get",
+                op(
+                    "kronos",
+                    "Kronos AI price forecast for a symbol/timeframe",
+                    "Reads EA bars through the same chart wait logic and asks the Render-hosted Kronos service for a probabilistic forecast. " +
+                        "Waits up to ~3 s for EA chart bars, then up to ~150 s for Kronos inference (cold starts can report 502 while the model loads). " +
+                        "Returns forecast bars, p10/p90 close band, bias (bullish/bearish/neutral), expected change %, confidence, model and generated_at.",
+                    params = listOf(
+                        queryParam("symbol", "Broker symbol (defaults to current chart/EA symbol)", stringType()),
+                        queryParam("timeframe", "M1, M5, M15, M30, H1, H4 or D1 (defaults to current selection)", enumOf(*CHART_TIMEFRAMES.toTypedArray())),
+                        queryParam("count", "Historical bars to send, 1..240 (minimum 32 required)", integerType()),
+                        queryParam("pred_len", "Forecast bars to generate, 1..120 (default 24)", integerType()),
+                        queryParam("sample_count", "Monte Carlo samples, 1..8 (default 3)", integerType()),
+                    ),
+                    responses = mapOf(
+                        "200" to jsonResp("Kronos forecast", ref("KronosForecastResponse")),
+                        "400" to jsonResp("Invalid parameters or insufficient bars", ref("ErrorResponse")),
+                        "401" to err401,
+                        "502" to jsonResp("Kronos service unreachable or failed (kronos_failed)", ref("ErrorResponse")),
+                        "503" to jsonResp("EA offline (ea_offline)", ref("ErrorResponse")),
+                        "504" to jsonResp("EA did not return chart bars in time (chart_timeout)", ref("ErrorResponse")),
+                    ),
+                ),
+            ),
+        )
+
+        paths.put(
+            "/v1/kronos/accuracy",
+            JSONObject().put(
+                "get",
+                op(
+                    "kronos",
+                    "Kronos forecast accuracy tracker",
+                    "Returns persisted directional hit rate and mean absolute percentage error of past Kronos forecasts whose target bars have closed. " +
+                        "Optionally filter by symbol and/or timeframe; omit both for all tracked symbols/timeframes.",
+                    params = listOf(
+                        queryParam("symbol", "Filter by broker symbol", stringType()),
+                        queryParam("timeframe", "M1, M5, M15, M30, H1, H4 or D1", enumOf(*CHART_TIMEFRAMES.toTypedArray())),
+                    ),
+                    responses = mapOf(
+                        "200" to jsonResp("Accuracy stats", ref("KronosAccuracyResponse")),
+                        "400" to jsonResp("Invalid timeframe", ref("ErrorResponse")),
+                        "401" to err401,
+                    ),
+                ),
+            ),
+        )
+
         return paths
     }
 
@@ -1533,6 +1640,8 @@ The MetaTrader 5 expert calls the bridge, not the agent API. Public base: `$publ
 - `GET $baseUrl/v1/accounts` — profile ids/logins/servers only. Add: `POST $baseUrl/v1/accounts` with `{"name":"Demo","login":"123","password":"...","server":"Broker-Demo"}`. Switch: `POST $baseUrl/v1/accounts/switch` with `{"id":"<profile_id>"}` or `{"login":"123","server":"Broker-Demo"}`.
 - `GET $baseUrl/v1/experts`, `GET $baseUrl/v1/experts/<name>`, `GET $baseUrl/v1/jobs`, `GET $baseUrl/v1/jobs/<id>`.
 - `GET $baseUrl/v1/notifications?since=<last_id>&limit=50` (alias `/v1/events`) — new entries with `id > since`, newest `limit` (max 200), ascending. Save the largest `id` as your next `since`. `POST $baseUrl/v1/notifications/prefs` with any of `trades`, `risk`, `bot`, `system` booleans. `POST $baseUrl/v1/notifications/test` sends a test notification.
+- `GET $baseUrl/v1/kronos/forecast?symbol=EURUSD&timeframe=M15&pred_len=24&sample_count=3` — Kronos AI forecast from the Render-hosted service (uses EA chart bars; waits up to ~3 s for bars and up to ~150 s for inference). Returns `forecast:[{t,o,h,l,c,v}]`, `band:[{t,lo,hi}]` (p10/p90 close), `bias` (bullish/bearish/neutral), `expected_change_pct`, `confidence`, `model`, `generated_at`. Errors: 400 invalid params/insufficient bars, 503 `ea_offline`, 504 `chart_timeout`, 502 `kronos_failed`.
+- `GET $baseUrl/v1/kronos/accuracy?symbol=EURUSD&timeframe=M15` — persisted forecast accuracy stats (`evaluated`, `direction_hit_rate`, `mae_pct`, `updated_at`); omit filters for all.
 - Control: `POST $baseUrl/v1/control/pause` `{"paused":true}`, `POST $baseUrl/v1/control/kill-switch` `{"enabled":true}`, `POST $baseUrl/v1/control/close-all` (closes every open position — confirm first).
 
 ## Errors

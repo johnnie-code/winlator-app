@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,12 +39,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,9 +72,23 @@ fun ChartsScreen(
     modifier: Modifier = Modifier,
 ) {
     val mt = MaterialTheme.mtColors
+    val context = LocalContext.current
     val chartReq by ControlStore.chartRequest.collectAsState()
     val chart by ControlStore.chart.collectAsState()
+    val kronos by KronosStore.state.collectAsState()
+    val kronosPredLen by KronosStore.predLen.collectAsState()
+    val kronosAuto by KronosStore.autoOnBarClose.collectAsState()
+    val kronosAccuracy by KronosStore.accuracy.collectAsState()
     val snap = ui.snapshot
+
+    LaunchedEffect(Unit) {
+        KronosStore.init(context.applicationContext)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            KronosStore.cancelUiRequest()
+        }
+    }
 
     val symbols = remember(snap, chartReq.symbol, chart.symbol) {
         val out = ArrayList<String>()
@@ -94,15 +114,59 @@ fun ChartsScreen(
     val quote = snap?.quotes?.firstOrNull { it.symbol.equals(activeSymbol, ignoreCase = true) }
     val digits = quote?.digits ?: chartSymbolDigits(activeSymbol)
 
+    val kronosHasForecast = kronos.forecast.isNotEmpty()
+    val kronosStale = kronosHasForecast && activeSymbol.isNotBlank() &&
+        (!kronos.forSymbol.equals(activeSymbol, ignoreCase = true) ||
+            !kronos.forTimeframe.equals(activeTf, ignoreCase = true))
+    val ghostBars = if (kronosHasForecast && !kronosStale) kronos.forecast else emptyList()
+    val kronosBand = if (ghostBars.isNotEmpty()) kronos.band else emptyList()
+    val kronosBiasColor = when (kronos.bias.lowercase(Locale.US)) {
+        "bullish" -> CrimsonPalette.SuccessGreen
+        "bearish" -> CrimsonPalette.LossRed
+        else -> CrimsonPalette.Amber
+    }
+    val accuracyKey = activeSymbol.trim().uppercase(Locale.US) + "|" + activeTf.trim().uppercase(Locale.US)
+    val accuracyStats = kronosAccuracy[accuracyKey]
+
     var crosshairIdx by remember { mutableIntStateOf(-1) }
     LaunchedEffect(activeSymbol, activeTf) { crosshairIdx = -1 }
+
+    // Auto-refresh at most once per newly closed bar, after a ~5s debounce.
+    // The effect is cancelled when the chart key changes or the screen leaves
+    // composition, and KronosStore dedupes overlapping / same-bar attempts.
+    val lastBarOpenT = bars.lastOrNull()?.t ?: 0L
+    LaunchedEffect(
+        activeSymbol,
+        activeTf,
+        lastBarOpenT,
+        kronosAuto,
+        ui.online,
+    ) {
+        if (!kronosAuto) return@LaunchedEffect
+        if (!ui.online || activeSymbol.isBlank() || activeTf.isBlank() || bars.size < 32 || lastBarOpenT <= 0L) {
+            return@LaunchedEffect
+        }
+        delay(5000L)
+        val latest = ControlStore.chart.value
+        val freshBars = if (latest.symbol.equals(activeSymbol, ignoreCase = true) &&
+            latest.timeframe.equals(activeTf, ignoreCase = true)
+        ) latest.bars else bars
+        if (freshBars.size < 32) return@LaunchedEffect
+        KronosStore.ensureForecast(
+            context = context.applicationContext,
+            symbol = activeSymbol,
+            timeframe = activeTf,
+            bars = freshBars,
+            silent = false,
+            predLen = kronosPredLen,
+        )
+    }
     val inspectIdx = if (bars.isEmpty()) -1 else crosshairIdx.coerceIn(-1, bars.lastIndex)
     val inspectBar = when {
         inspectIdx in bars.indices -> bars[inspectIdx]
         bars.isNotEmpty() -> bars.last()
         else -> null
     }
-    val timeLabels = remember(bars) { bars.map { chartFmtTime(it.t) } }
 
     Column(
         modifier = modifier
@@ -196,6 +260,189 @@ fun ChartsScreen(
             }
         }
 
+        // Kronos AI forecast controls
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Kronos AI Forecast",
+                style = MtType.caption,
+                color = if (kronosStale) mt.ink3 else mt.ink2,
+                maxLines = 1,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KronosActionButton(
+                    label = "Forecast",
+                    enabled = bars.isNotEmpty(),
+                    loading = kronos.loading,
+                    active = false,
+                    onClick = {
+                        KronosStore.requestForecast(
+                            context = context.applicationContext,
+                            symbol = activeSymbol,
+                            timeframe = activeTf,
+                            bars = bars,
+                            predLen = kronosPredLen,
+                        )
+                    },
+                )
+                KronosActionButton(
+                    label = if (kronosAuto) "Auto ON" else "Auto OFF",
+                    enabled = true,
+                    loading = false,
+                    active = kronosAuto,
+                    onClick = { KronosStore.setAutoOnBarClose(!kronosAuto) },
+                )
+                KronosActionButton(
+                    label = "Clear",
+                    enabled = kronosHasForecast || kronos.error != null || kronos.loading,
+                    loading = false,
+                    active = false,
+                    onClick = { KronosStore.clearForecast() },
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "Horizon",
+                style = MtType.numericXs.copy(fontSize = 10.sp),
+                color = mt.ink3,
+                maxLines = 1,
+            )
+            listOf(12, 24, 48).forEach { len ->
+                ChartPill(
+                    text = len.toString(),
+                    selected = len == kronosPredLen,
+                    onClick = { KronosStore.setPredLen(len) },
+                )
+            }
+            Text(
+                text = "bars",
+                style = MtType.numericXs.copy(fontSize = 10.sp),
+                color = mt.ink3,
+                maxLines = 1,
+            )
+        }
+
+        // Kronos badge / model / errors / accuracy
+        if (kronosHasForecast || !kronos.error.isNullOrBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (kronosHasForecast) {
+                    val biasLabel = when (kronos.bias.lowercase(Locale.US)) {
+                        "bullish" -> "Bullish"
+                        "bearish" -> "Bearish"
+                        else -> "Neutral"
+                    }
+                    val pct = String.format(Locale.US, "%+.2f%%", kronos.expectedChangePct)
+                    val conf = (kronos.confidence.coerceIn(0.0, 1.0) * 100.0).roundToInt()
+                    val dim = if (kronosStale) 0.45f else 1f
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Kronos: $biasLabel · $pct · $conf% conf",
+                            style = MtType.bodySm.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = kronosBiasColor.copy(alpha = dim),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (kronosStale) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "STALE · different chart",
+                                style = MtType.caption.copy(fontSize = 9.sp),
+                                color = mt.ink3,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Model: ${kronos.model.ifBlank { "Kronos" }} · not financial advice",
+                        style = MtType.caption.copy(fontSize = 9.sp),
+                        color = mt.ink3.copy(alpha = dim),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val kErr = kronos.error
+                if (!kErr.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Kronos: $kErr",
+                            style = MtType.caption.copy(fontSize = 10.sp),
+                            color = CrimsonPalette.LossRed,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Retry",
+                            style = MtType.caption.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (bars.isNotEmpty()) CrimsonPalette.Crimson else mt.ink3,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = bars.isNotEmpty()) {
+                                    KronosStore.requestForecast(
+                                        context = context.applicationContext,
+                                        symbol = activeSymbol,
+                                        timeframe = activeTf,
+                                        bars = bars,
+                                        predLen = kronosPredLen,
+                                    )
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+        val accuracyText = if (accuracyStats != null && accuracyStats.evaluated > 0) {
+            String.format(
+                Locale.US,
+                "Kronos accuracy · %s %s: %.0f%% hit · %.2f%% MAE · %d evaluated",
+                accuracyStats.symbol.ifBlank { activeSymbol },
+                accuracyStats.timeframe.ifBlank { activeTf },
+                accuracyStats.directionHitRate,
+                accuracyStats.maePct,
+                accuracyStats.evaluated,
+            )
+        } else {
+            "Accuracy: collecting… (forecasts are scored as bars close)"
+        }
+        Text(
+            text = accuracyText,
+            style = MtType.numericXs.copy(fontSize = 10.sp),
+            color = mt.ink3,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         // OHLCV readout
         val readout = if (inspectBar != null) {
             val d = chartFmtDigits(inspectBar.c, digits)
@@ -237,8 +484,10 @@ fun ChartsScreen(
             if (bars.isEmpty() || canvasSize.width <= 0) return -1
             val plotW = canvasSize.width - leftPad - rightPad
             if (plotW <= 0f) return -1
+            val totalSlots = bars.size + ghostBars.size
             val rel = ((x - leftPad) / plotW).coerceIn(0f, 0.9999f)
-            return (rel * bars.size).toInt().coerceIn(0, bars.lastIndex)
+            val idx = (rel * totalSlots).toInt()
+            return if (idx in bars.indices) idx else -1
         }
 
         Box(
@@ -253,10 +502,10 @@ fun ChartsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .onSizeChanged { canvasSize = it }
-                    .pointerInput(bars.size, canvasSize) {
+                    .pointerInput(bars.size, ghostBars.size, canvasSize) {
                         detectTapGestures { pos -> crosshairIdx = indexAt(pos.x) }
                     }
-                    .pointerInput(bars.size, canvasSize) {
+                    .pointerInput(bars.size, ghostBars.size, canvasSize) {
                         detectDragGestures(
                             onDragStart = { pos -> crosshairIdx = indexAt(pos.x) },
                             onDrag = { change, _ ->
@@ -299,6 +548,16 @@ fun ChartsScreen(
                     if (b.h > maxP) maxP = b.h
                     if (b.v > maxV) maxV = b.v
                 }
+                if (ghostBars.isNotEmpty()) {
+                    for (b in ghostBars) {
+                        if (b.l.isFinite() && b.l > 0.0 && b.l < minP) minP = b.l
+                        if (b.h.isFinite() && b.h > 0.0 && b.h > maxP) maxP = b.h
+                    }
+                    for (p in kronosBand) {
+                        if (p.lo.isFinite() && p.lo > 0.0 && p.lo < minP) minP = p.lo
+                        if (p.hi.isFinite() && p.hi > 0.0 && p.hi > maxP) maxP = p.hi
+                    }
+                }
                 if (!minP.isFinite() || !maxP.isFinite() || maxP <= minP) {
                     minP *= 0.999
                     maxP *= 1.001
@@ -323,29 +582,32 @@ fun ChartsScreen(
                         style = axisStyle,
                     )
                 }
-                // vertical grid + time labels
-                val step = if (bars.size > 4) bars.size / 4 else 1
-                var labelIdx = 0
-                for (i in bars.indices step step) {
-                    val x = plotLeft + (i + 0.5f) / bars.size * plotW
+                // vertical grid + time labels (historical bars + forecast slots)
+                val totalSlots = bars.size + ghostBars.size
+                val step = if (totalSlots > 4) totalSlots / 4 else 1
+                for (i in 0 until totalSlots step step) {
+                    val x = plotLeft + (i + 0.5f) / totalSlots * plotW
                     drawLine(gridColor, Offset(x, plotTop), Offset(x, plotBottom), strokeWidth = 1f)
-                    if (labelIdx++ % 1 == 0) {
-                        val label = timeLabels[i]
-                        drawText(
-                            textMeasurer = measurer,
-                            text = label,
-                            topLeft = Offset(
-                                (x - 18f).coerceIn(plotLeft, (plotRight - 44f).coerceAtLeast(plotLeft)),
-                                plotBottom + 5f,
-                            ),
-                            style = axisStyle,
-                        )
+                    val ts = when {
+                        i < bars.size -> bars[i].t
+                        i - bars.size < ghostBars.size -> ghostBars[i - bars.size].t
+                        else -> 0L
                     }
+                    val label = chartFmtTime(ts)
+                    drawText(
+                        textMeasurer = measurer,
+                        text = label,
+                        topLeft = Offset(
+                            (x - 18f).coerceIn(plotLeft, (plotRight - 44f).coerceAtLeast(plotLeft)),
+                            plotBottom + 5f,
+                        ),
+                        style = axisStyle,
+                    )
                 }
                 // volume separator
                 drawLine(gridColor, Offset(plotLeft, priceBottom + 4f), Offset(plotRight, priceBottom + 4f), strokeWidth = 1f)
 
-                val slot = plotW / bars.size
+                val slot = plotW / totalSlots
                 val bodyW = (slot * 0.62f).coerceIn(1f, 14f)
                 val volTop = priceBottom + 6f
                 val volDrawH = (plotBottom - volTop).coerceAtLeast(1f)
@@ -386,6 +648,91 @@ fun ChartsScreen(
                     }
                 }
 
+                // Kronos forecast overlay: confidence cone + ghost candles
+                if (ghostBars.isNotEmpty()) {
+                    val dim = if (kronosStale) 0.3f else 1f
+                    val ghostAlpha = 0.62f * dim
+                    // divider between realized bars and forecast region
+                    val divX = plotLeft + bars.size * slot
+                    drawLine(
+                        color = Color(0x33FFFFFF),
+                        start = Offset(divX, plotTop),
+                        end = Offset(divX, plotBottom),
+                        strokeWidth = 1f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f), 0f),
+                    )
+                    // confidence cone (p10..p90 close band)
+                    val bandIndexByT = HashMap<Long, Int>(ghostBars.size * 2)
+                    for (gi in ghostBars.indices) bandIndexByT[ghostBars[gi].t] = gi
+                    val bandPts = ArrayList<Triple<Float, Float, Float>>(kronosBand.size)
+                    for ((bi, p) in kronosBand.withIndex()) {
+                        if (!p.lo.isFinite() || !p.hi.isFinite() || p.lo <= 0.0 || p.hi <= 0.0) continue
+                        val gi = bandIndexByT[p.t] ?: bi.takeIf { it in ghostBars.indices } ?: continue
+                        val x = plotLeft + (bars.size + gi + 0.5f) * slot
+                        bandPts.add(Triple(x, yOf(p.hi), yOf(p.lo)))
+                    }
+                    if (bandPts.size >= 2) {
+                        val cone = Path()
+                        cone.moveTo(bandPts.first().first, bandPts.first().second)
+                        for (k in 1 until bandPts.size) cone.lineTo(bandPts[k].first, bandPts[k].second)
+                        for (k in bandPts.indices.reversed()) cone.lineTo(bandPts[k].first, bandPts[k].third)
+                        cone.close()
+                        drawPath(
+                            path = cone,
+                            color = kronosBiasColor.copy(alpha = 0.16f * dim),
+                        )
+                        val hiLine = Path()
+                        hiLine.moveTo(bandPts.first().first, bandPts.first().second)
+                        for (k in 1 until bandPts.size) hiLine.lineTo(bandPts[k].first, bandPts[k].second)
+                        drawPath(
+                            path = hiLine,
+                            color = kronosBiasColor.copy(alpha = 0.42f * dim),
+                            style = Stroke(width = 1f),
+                        )
+                        val loLine = Path()
+                        loLine.moveTo(bandPts.first().first, bandPts.first().third)
+                        for (k in 1 until bandPts.size) loLine.lineTo(bandPts[k].first, bandPts[k].third)
+                        drawPath(
+                            path = loLine,
+                            color = kronosBiasColor.copy(alpha = 0.42f * dim),
+                            style = Stroke(width = 1f),
+                        )
+                    }
+                    // ghost forecast candles
+                    val ghostDash = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
+                    for (j in ghostBars.indices) {
+                        val b = ghostBars[j]
+                        if (!b.o.isFinite() || !b.h.isFinite() || !b.l.isFinite() || !b.c.isFinite()) continue
+                        val cx = plotLeft + (bars.size + j + 0.5f) * slot
+                        val up = b.c >= b.o
+                        val base = if (up) upColor else downColor
+                        if (slot >= 2f) {
+                            drawLine(
+                                color = base.copy(alpha = ghostAlpha * 0.85f),
+                                start = Offset(cx, yOf(b.h)),
+                                end = Offset(cx, yOf(b.l)),
+                                strokeWidth = (slot * 0.12f).coerceIn(1f, 1.6f),
+                                pathEffect = ghostDash,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        val top = minOf(yOf(b.o), yOf(b.c))
+                        val bot = maxOf(yOf(b.o), yOf(b.c))
+                        val bodyH = (bot - top).coerceAtLeast(1f)
+                        drawRect(
+                            color = base.copy(alpha = ghostAlpha * 0.28f),
+                            topLeft = Offset(cx - bodyW * 0.5f, top),
+                            size = Size(bodyW, bodyH),
+                        )
+                        drawRect(
+                            color = base.copy(alpha = ghostAlpha),
+                            topLeft = Offset(cx - bodyW * 0.5f, top),
+                            size = Size(bodyW, bodyH),
+                            style = Stroke(width = 1f),
+                        )
+                    }
+                }
+
                 // last price line + tag
                 val last = bars.last()
                 val lastY = yOf(last.c)
@@ -411,6 +758,36 @@ fun ChartsScreen(
                     topLeft = Offset(plotRight + 5f, tagY + 2f),
                     style = lastTagStyle,
                 )
+                // forecast terminal price tag
+                if (ghostBars.isNotEmpty()) {
+                    val fLast = ghostBars.last()
+                    val fY = yOf(fLast.c)
+                    drawLine(
+                        color = kronosBiasColor.copy(alpha = 0.55f),
+                        start = Offset(plotLeft, fY),
+                        end = Offset(plotRight, fY),
+                        strokeWidth = 1f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 4f), 0f),
+                    )
+                    val fTagH = 15f
+                    var fTagY = (fY - fTagH / 2f).coerceIn(0f, h - fTagH)
+                    if (abs(fTagY - tagY) < tagH + 1f) {
+                        fTagY = if (tagY < h * 0.5f) (tagY + tagH + 2f).coerceAtMost(h - fTagH)
+                        else (tagY - fTagH - 2f).coerceAtLeast(0f)
+                    }
+                    drawRoundRect(
+                        color = kronosBiasColor.copy(alpha = 0.9f),
+                        topLeft = Offset(plotRight + 2f, fTagY),
+                        size = Size(w - plotRight - 4f, fTagH),
+                        cornerRadius = CornerRadius(3f, 3f),
+                    )
+                    drawText(
+                        textMeasurer = measurer,
+                        text = chartFmt(fLast.c, digits),
+                        topLeft = Offset(plotRight + 5f, fTagY + 1.5f),
+                        style = lastTagStyle,
+                    )
+                }
 
                 // crosshair
                 if (inspectIdx in bars.indices) {
@@ -443,6 +820,70 @@ fun ChartsScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun KronosActionButton(
+    label: String,
+    enabled: Boolean,
+    loading: Boolean,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val mt = MaterialTheme.mtColors
+    val bg = when {
+        !enabled -> Color(0x0DFFFFFF)
+        active -> CrimsonPalette.Crimson.copy(alpha = 0.85f)
+        else -> Color(0x14FFFFFF)
+    }
+    val border = when {
+        !enabled -> Color(0x14FFFFFF)
+        active -> CrimsonPalette.Ember.copy(alpha = 0.8f)
+        else -> Color(0x22FFFFFF)
+    }
+    val fg = when {
+        !enabled -> mt.ink3.copy(alpha = 0.45f)
+        active -> Color.White
+        else -> mt.ink2
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(9.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    color = CrimsonPalette.Ember,
+                    strokeWidth = 1.6.dp,
+                )
+                Text(
+                    text = label,
+                    style = MtType.bodySm.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = fg,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Text(
+                text = label,
+                style = MtType.bodySm.copy(
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = fg,
+                maxLines = 1,
+            )
         }
     }
 }

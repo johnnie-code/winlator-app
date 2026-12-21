@@ -84,6 +84,8 @@ object BotCatalog {
         "InpMaxSpreadPoints" to maxSpreadPoints,
         "InpMagic" to magic,
         "InpEnableTrading" to "true",
+        "InpKronosBias" to "false",
+        "InpKronosMinConfidence" to "55.0",
         // InpControlUrl / InpAuthToken are injected at start time from RelayConfig.
         "InpPushSeconds" to "1",
     )

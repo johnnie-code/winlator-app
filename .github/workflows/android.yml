@@ -58,6 +58,8 @@ jobs:
           CRIMSON_RELAY_TOKEN: ${{ secrets.CRIMSON_RELAY_TOKEN }}
           CRIMSON_BRIDGE_TOKEN: ${{ secrets.CRIMSON_BRIDGE_TOKEN }}
           CRIMSON_AGENT_TOKEN: ${{ secrets.CRIMSON_AGENT_TOKEN }}
+          CRIMSON_KRONOS_URL: ${{ secrets.CRIMSON_KRONOS_URL }}
+          CRIMSON_KRONOS_TOKEN: ${{ secrets.CRIMSON_KRONOS_TOKEN }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug -PappVersionCode=${{ github.run_number }} -PappVersionName=11.3.${{ github.run_number }} --console=plain --no-daemon --stacktrace

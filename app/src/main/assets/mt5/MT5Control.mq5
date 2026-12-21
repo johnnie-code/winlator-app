@@ -21,14 +21,14 @@
 //|  install steps, inputs and control semantics.                    |
 //+------------------------------------------------------------------+
 #property copyright   "MT5 Lab"
-#property version     "1.10"
+#property version     "1.13"
 #property description "MT5Control - reports state to a local HTTP bridge and applies pause / kill switch / close-all commands."
 
 #include <Trade\Trade.mqh>
 
 //--- protocol / build constants -------------------------------------
 #define EA_NAME          "MT5Control"
-#define EA_VERSION       "1.1.1"
+#define EA_VERSION       "1.1.3"
 #define SCHEMA_VERSION   1
 #define WEB_TIMEOUT_MS   500     // WebRequest timeout, must stay short
 #define MAX_EVENTS       20      // protocol: max events per state batch
@@ -65,6 +65,8 @@ input string          InpControlUrl       = "https://crimsondesk-relay.onrender.
 input string          InpAuthToken        = "";             // Bridge token (relay X-API-Key; empty = loopback)
 input int             InpPushSeconds      = 1;             // Push/poll interval (seconds)
 input bool            InpEnableTrading    = true;          // false = report and poll only
+input bool            InpKronosBias        = false;         // Require Kronos AI forecast filter on new entries
+input double          InpKronosMinConfidence = 55.0;       // Min Kronos confidence (%) for entries
 
 //--- globals --------------------------------------------------------
 CTrade   g_trade;
@@ -106,6 +108,16 @@ long     g_sig_ts     = 0;
 string   g_sig_action = "";
 string   g_sig_reason = "";
 double   g_sig_price  = 0.0;
+
+//--- Kronos AI forecast filter (from /api/commands "kronos" object) --
+bool     g_kronos_valid         = false;
+string   g_kronos_symbol        = "";
+string   g_kronos_tf            = "";
+string   g_kronos_bias          = "neutral";
+double   g_kronos_confidence    = 0.0;
+double   g_kronos_expected_pct  = 0.0;
+long     g_kronos_generated_at  = 0;
+string   g_kronos_log_state     = "";
 
 //--- pending event queue (parallel arrays: no struct copies needed) --
 long     g_ev_ts[];
@@ -650,6 +662,46 @@ void ApplyCommands(const string json)
       }
    }
 
+   //--- 5c) Kronos AI forecast summary. Missing/null/malformed keeps the
+   //--- last forecast; freshness is evaluated at entry time.
+   string kronos_block = "";
+   if(JsonExtractBlock(json, "kronos", '{', '}', kronos_block))
+   {
+      string ksym = "";
+      string ktf  = "";
+      string kbias = "";
+      long   kgenerated = 0;
+      if(JsonGetString(kronos_block, "symbol", ksym) &&
+         JsonGetString(kronos_block, "timeframe", ktf) &&
+         JsonGetString(kronos_block, "bias", kbias) &&
+         JsonGetLong(kronos_block, "generated_at", kgenerated))
+      {
+         StringTrimLeft(ksym);
+         StringTrimRight(ksym);
+         StringTrimLeft(ktf);
+         StringTrimRight(ktf);
+         StringToUpper(ktf);
+         StringTrimLeft(kbias);
+         StringTrimRight(kbias);
+         StringToLower(kbias);
+         if(StringLen(ksym) > 0 && kgenerated > 0 &&
+            (kbias == "bullish" || kbias == "bearish" || kbias == "neutral"))
+         {
+            double kconf = 0.0;
+            double kexp  = 0.0;
+            JsonGetDouble(kronos_block, "confidence", kconf);
+            JsonGetDouble(kronos_block, "expected_change_pct", kexp);
+            g_kronos_valid        = true;
+            g_kronos_symbol       = ksym;
+            g_kronos_tf           = ktf;
+            g_kronos_bias         = kbias;
+            g_kronos_confidence   = kconf;
+            g_kronos_expected_pct = kexp;
+            g_kronos_generated_at = kgenerated;
+         }
+      }
+   }
+
    //--- 6) trade actions array
    string actions_arr = "";
    if(JsonExtractBlock(json, "actions", '[', ']', actions_arr))
@@ -869,6 +921,141 @@ bool TryCloseAllEaPositions(const bool announce)
 
 
 //+------------------------------------------------------------------+
+//| Kronos AI forecast bias filter (entry hook only)                 |
+//+------------------------------------------------------------------+
+long KronosTfPeriodSeconds(const string tf)
+{
+   if(tf == "M1")  return(60);
+   if(tf == "M5")  return(300);
+   if(tf == "M15") return(900);
+   if(tf == "M30") return(1800);
+   if(tf == "H1")  return(3600);
+   if(tf == "H4")  return(14400);
+   if(tf == "D1")  return(86400);
+   return((long)PeriodSeconds(InpTimeframe));
+}
+
+
+long KronosFreshnessLimitMs()
+{
+   long periodMs   = KronosTfPeriodSeconds(g_kronos_tf) * 1000;
+   long limit      = 2 * periodMs;
+   long threeHours = 3 * 3600 * 1000;
+   long cap        = 24 * 3600 * 1000;
+   if(limit < threeHours) limit = threeHours;
+   if(limit > cap)        limit = cap;
+   return(limit);
+}
+
+
+bool KronosSymbolMatches()
+{
+   if(StringLen(g_symbol) == 0 || StringLen(g_kronos_symbol) == 0)
+      return(false);
+   return(StringCompare(g_kronos_symbol, g_symbol, false) == 0);
+}
+
+
+string KronosEaTimeframe()
+{
+   ENUM_TIMEFRAMES tf = (InpTimeframe == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : InpTimeframe;
+   return(TimeframeLabel(tf));
+}
+
+
+bool KronosTimeframeMatches()
+{
+   if(StringLen(g_kronos_tf) == 0)
+      return(false);
+   return(StringCompare(g_kronos_tf, KronosEaTimeframe(), false) == 0);
+}
+
+
+bool KronosForecastFresh()
+{
+   if(!g_kronos_valid || g_kronos_generated_at <= 0)
+      return(false);
+   if(!KronosSymbolMatches())
+      return(false);
+   if(!KronosTimeframeMatches())
+      return(false);
+   long age = EpochMsNow() - g_kronos_generated_at;
+   if(age < 0)
+      age = 0;
+   return(age <= KronosFreshnessLimitMs());
+}
+
+
+string KronosFilterState()
+{
+   if(!InpKronosBias)
+      return("disabled");
+   if(!g_kronos_valid)
+      return("blocked:no_forecast");
+   if(!KronosSymbolMatches())
+      return("blocked:symbol_mismatch:" + g_kronos_symbol);
+   if(!KronosTimeframeMatches())
+      return("blocked:timeframe_mismatch:" + g_kronos_tf);
+   if(!KronosForecastFresh())
+      return("blocked:stale");
+   if(g_kronos_confidence * 100.0 < InpKronosMinConfidence)
+      return("blocked:low_confidence");
+   if(g_kronos_bias == "bullish")
+      return("blocked:sell_bias_bullish");
+   if(g_kronos_bias == "bearish")
+      return("blocked:buy_bias_bearish");
+   return("allow");
+}
+
+
+string KronosBlockedSide()
+{
+   if(!InpKronosBias || !KronosForecastFresh())
+      return("none");
+   if(g_kronos_bias == "bullish") return("sell");
+   if(g_kronos_bias == "bearish") return("buy");
+   return("none");
+}
+
+
+bool KronosAllowsEntry(const bool is_buy)
+{
+   string state = KronosFilterState();
+   if(state != g_kronos_log_state)
+   {
+      g_kronos_log_state = state;
+      if(state == "disabled" || state == "allow")
+         Print("MT5Control: Kronos filter ", state,
+               " | bias=", g_kronos_bias,
+               " conf=", DoubleToString(g_kronos_confidence * 100.0, 1), "%",
+               " symbol=", g_kronos_symbol,
+               " tf=", g_kronos_tf,
+               " ea_tf=", KronosEaTimeframe(),
+               " age_ms=", IntegerToString(EpochMsNow() - g_kronos_generated_at));
+      else
+         Print("MT5Control: Kronos filter ", state,
+               " | entry side=", (is_buy ? "buy" : "sell"),
+               " bias=", (g_kronos_valid ? g_kronos_bias : "none"),
+               " conf=", DoubleToString(g_kronos_confidence * 100.0, 1), "%",
+               " forecast_symbol=", (StringLen(g_kronos_symbol) > 0 ? g_kronos_symbol : "none"),
+               " forecast_tf=", (StringLen(g_kronos_tf) > 0 ? g_kronos_tf : "none"),
+               " ea_symbol=", g_symbol,
+               " ea_tf=", KronosEaTimeframe(),
+               " age_ms=", IntegerToString(EpochMsNow() - g_kronos_generated_at));
+   }
+   if(!InpKronosBias) return(true);
+   if(!g_kronos_valid) return(false);
+   if(!KronosSymbolMatches()) return(false);
+   if(!KronosTimeframeMatches()) return(false);
+   if(!KronosForecastFresh()) return(false);
+   if(g_kronos_confidence * 100.0 < InpKronosMinConfidence) return(false);
+   if(g_kronos_bias == "bullish" && !is_buy) return(false);
+   if(g_kronos_bias == "bearish" && is_buy) return(false);
+   return(true);
+}
+
+
+//+------------------------------------------------------------------+
 //| Strategy dispatch on closed bars.                               |
 //| All strategies are flat-only - no pyramiding, hedging/reversal.  |
 //+------------------------------------------------------------------+
@@ -984,6 +1171,10 @@ void EvaluateSignal()
       return;
 
    if(!SpreadOk())
+      return;
+
+   //--- optional Kronos AI bias filter (new entries only; closes untouched)
+   if(!KronosAllowsEntry(is_buy))
       return;
 
    OpenTrade(is_buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL);
@@ -1277,6 +1468,15 @@ string BuildStateJson()
    s += ",\"stats\":{";
    s += "\"ticks\":" + IntegerToString(g_ticks);
    s += ",\"trades_today\":" + IntegerToString(CountTradesToday());
+   s += "}";
+
+   //--- Kronos AI forecast filter state
+   s += ",\"kronos\":{";
+   s += "\"enabled\":" + BoolStr(InpKronosBias);
+   s += ",\"bias\":\"" + Escape(g_kronos_valid ? g_kronos_bias : "none") + "\"";
+   s += ",\"confidence\":" + Num(g_kronos_valid ? g_kronos_confidence : 0.0, 4);
+   s += ",\"blocked_side\":\"" + KronosBlockedSide() + "\"";
+   s += ",\"fresh\":" + BoolStr(KronosForecastFresh());
    s += "}";
 
    //--- quotes (up to 12 Market Watch symbols)

@@ -22,6 +22,8 @@ android {
         buildConfigField "String", "RELAY_TOKEN", "\"${envString("CRIMSON_RELAY_TOKEN")}\""
         buildConfigField "String", "BRIDGE_TOKEN", "\"${envString("CRIMSON_BRIDGE_TOKEN")}\""
         buildConfigField "String", "AGENT_TOKEN", "\"${envString("CRIMSON_AGENT_TOKEN")}\""
+        buildConfigField "String", "KRONOS_URL", "\"${envString("CRIMSON_KRONOS_URL")}\""
+        buildConfigField "String", "KRONOS_TOKEN", "\"${envString("CRIMSON_KRONOS_TOKEN")}\""
     }
 
     compileOptions {

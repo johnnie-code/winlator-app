@@ -36,6 +36,13 @@ object ControlStore {
 
     private val lock = Any()
     private var prefs: SharedPreferences? = null
+    @Volatile
+    private var appContext: Context? = null
+
+    // Optional provider for the EA /api/commands "kronos" object. When null the
+    // cached KronosStore summary is used (reads only local state, never the network).
+    @Volatile
+    var kronosForecastProvider: ((symbol: String, timeframe: String) -> JSONObject?)? = null
 
     private val _flags = MutableStateFlow(ControlFlags())
     val flags: StateFlow<ControlFlags> = _flags.asStateFlow()
@@ -75,6 +82,7 @@ object ControlStore {
     fun init(context: Context) {
         synchronized(lock) {
             if (prefs != null) return
+            appContext = context.applicationContext
             val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             prefs = p
             _flags.value = ControlFlags(
@@ -384,7 +392,44 @@ object ControlStore {
         chartObj.put("timeframe", chartReq.timeframe)
         chartObj.put("count", chartReq.count)
         o.put("chart", chartObj)
+
+        // Optional Kronos forecast summary for the active bot (or current chart
+        // selection when no bot is active). Only fresh cached forecasts are sent;
+        // the EA keeps its last forecast when this object is absent.
+        val kronosObj = kronosSummaryForCommand(chartReq)
+        if (kronosObj != null) o.put("kronos", kronosObj)
         return o.toString()
+    }
+
+    private fun kronosSummaryForCommand(chartReq: ChartRequest): JSONObject? {
+        val (sym, tf) = try {
+            val bs = BotStore.state.value
+            val active = bs.activeBotId?.let { id -> bs.bots.firstOrNull { it.id == id } }
+            if (active != null && active.symbol.isNotBlank()) {
+                val period = normalizeChartTimeframe(active.period)
+                    ?: active.period.trim().uppercase()
+                active.symbol.trim() to period
+            } else {
+                chartReq.symbol.trim() to chartReq.timeframe
+            }
+        } catch (_: Exception) {
+            chartReq.symbol.trim() to chartReq.timeframe
+        }
+        if (sym.isBlank() || tf.isBlank()) return null
+        val provider = kronosForecastProvider
+        if (provider != null) {
+            return try {
+                provider.invoke(sym, tf)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val ctx = appContext ?: return null
+        return try {
+            KronosStore.commandsObject(ctx, sym, tf)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Handles POST /api/state. Returns false if the body is not valid JSON. */
@@ -396,9 +441,11 @@ object ControlStore {
         }
         val now = System.currentTimeMillis()
         val triggeredAlerts = mutableListOf<Pair<PriceAlert, Double>>()
+        var chartForObserver: ChartState? = null
         synchronized(lock) {
             snapshot = parsed.snapshot
             updateChartLocked(parsed.snapshot, now)
+            chartForObserver = _chart.value
             val appliedId = parsed.snapshot.ea.appliedActionId
             if (appliedId > 0L) {
                 pendingActions.removeAll { it.id <= appliedId }
@@ -455,6 +502,14 @@ object ControlStore {
         if (cb != null) {
             for ((alert, price) in triggeredAlerts) {
                 cb.invoke(alert, price)
+            }
+        }
+        val ctx = appContext
+        if (ctx != null) {
+            try {
+                KronosStore.handleObservedState(ctx, parsed.snapshot, chartForObserver)
+            } catch (_: Exception) {
+                // Kronos observer must never break state ingestion.
             }
         }
         return true
