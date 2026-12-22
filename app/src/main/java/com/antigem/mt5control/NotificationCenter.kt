@@ -175,7 +175,7 @@ object NotificationCenter {
         deliver(
             appCtx,
             NotifCategory.SYSTEM,
-            "CrimsonDesk test alert",
+            "Kurenai test alert",
             "Notifications are working. You will get alerts for trades, risk, bots and system events.",
             key = "test_${System.currentTimeMillis()}",
             bypassPrefs = true,

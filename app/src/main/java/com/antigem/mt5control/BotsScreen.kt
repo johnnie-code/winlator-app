@@ -2,8 +2,7 @@ package com.antigem.mt5control
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,21 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -52,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -110,6 +105,15 @@ fun BotsScreen(
     }
     val now = System.currentTimeMillis()
 
+    // Seeded MT5 Control bot: always shown first so there is one obvious
+    // start/stop surface even before anything has been saved.
+    val controlBot = remember(bots, context) {
+        bots.firstOrNull { it.id == "mt5_control" }
+            ?: bots.firstOrNull { it.templateId == "crimson_trend" }
+            ?: defaultSeedBot(context)
+    }
+    val savedBots = bots.filter { it.id != controlBot.id }
+
     val startBot: (BotInstance) -> Unit = { bot ->
         BotController.start(context, bot)
             .onSuccess {
@@ -138,82 +142,46 @@ fun BotsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // ---- Header ----
+        // ---- Compact header ----
         item {
-            Column {
-                Text(
-                    text = "BOT MARKETPLACE",
-                    style = MtType.labelEyebrow,
-                    color = mt.secondaryDeep,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Deploy a strategy",
-                    style = MtType.headlineLg,
-                    color = mt.ink,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Configure a built-in MT5 strategy or a custom expert, then let CrimsonDesk compile, attach and monitor it.",
-                    style = MtType.bodySm,
-                    color = mt.ink2,
-                )
-            }
-        }
-
-        // ---- Auto-start on launch ----
-        item {
-            var autoStart by remember { mutableStateOf(BotController.isAutoStartEnabled(context)) }
-            GlassCard(
-                cornerRadius = 18.dp,
-                contentPadding = PaddingValues(16.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "BOTS · STRATEGY VAULT",
+                        style = MtType.labelEyebrow,
+                        color = CrimsonPalette.TextMuted,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Deploy a strategy",
+                        style = MtType.headlineLg,
+                        color = CrimsonPalette.TextPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "MT5 Control, built-in strategies and custom experts — compiled and attached by Kurenai.",
+                        style = MtType.bodySm,
+                        color = CrimsonPalette.TextSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = CrimsonPalette.Ink2,
+                    border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "LAUNCH",
-                            style = MtType.labelEyebrow,
-                            color = mt.secondaryDeep,
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = "Auto-start on launch",
-                            style = MtType.bodyLg.copy(fontWeight = FontWeight.SemiBold),
-                            color = mt.ink,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (autoStart) {
-                                "Starts the active bot automatically once the MT5 runtime is ready."
-                            } else {
-                                "Start bots manually after launch."
-                            },
-                            style = MtType.bodySm,
-                            color = mt.ink3,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = autoStart,
-                        onCheckedChange = { checked ->
-                            autoStart = checked
-                            BotController.setAutoStartEnabled(context, checked)
-                            if (checked) BotController.maybeAutoStart(context)
-                            onShowMessage(if (checked) "Auto-start on launch enabled" else "Auto-start on launch disabled")
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = CrimsonPalette.Crimson,
-                            uncheckedThumbColor = CrimsonPalette.TextSecondary,
-                            uncheckedTrackColor = Color(0xFF232330),
-                            uncheckedBorderColor = CrimsonPalette.GlassBorder,
-                        ),
+                    Text(
+                        text = "${bots.size} saved",
+                        style = MtType.numericXs,
+                        color = CrimsonPalette.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        maxLines = 1,
                     )
                 }
             }
@@ -223,16 +191,16 @@ fun BotsScreen(
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = CrimsonPalette.LossRed.copy(alpha = 0.12f),
                     border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.4f)),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 16.dp)
-                        Spacer(modifier = Modifier.width(9.dp))
+                        AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 15.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Kill switch is engaged. Release it on the Desk before starting a bot.",
                             style = MtType.bodySm,
@@ -243,185 +211,230 @@ fun BotsScreen(
             }
         }
 
-        // ---- Active / ready hero ----
+        // ---- Seeded MT5 Control card (start / stop + auto-start) ----
         item {
-            val phase = run.phase
-            when {
-                phase != BotPhase.STOPPED && (activeBot != null || run.botId != null) -> {
-                    ActiveBotHeroCard(
-                        bot = activeBot,
-                        run = run,
-                        eaOnline = ui.online,
-                        onStop = stopBot,
-                        onRetry = { activeBot?.let { startBot(it) } },
-                        onDismissError = {
-                            val previous = activeBot?.id
-                            BotController.clearError(context)
-                            if (previous != null) readyBotId = previous
+            var autoStart by remember { mutableStateOf(BotController.isAutoStartEnabled(context)) }
+            Mt5ControlCard(
+                bot = controlBot,
+                run = run,
+                eaOnline = ui.online,
+                autoStart = autoStart,
+                onAutoStartChange = { checked ->
+                    autoStart = checked
+                    BotController.setAutoStartEnabled(context, checked)
+                    if (checked) BotController.maybeAutoStart(context)
+                    onShowMessage(
+                        if (checked) {
+                            "Auto-start on launch enabled"
+                        } else {
+                            "Auto-start on launch disabled"
                         },
                     )
-                }
-                readyBot != null -> {
-                    ReadyBotCard(
-                        bot = readyBot,
-                        profiles = runtime.brokerProfiles,
-                        onStart = { startBot(readyBot) },
-                        onEdit = {
-                            configRequest = BotConfigRequest(
-                                template = BotCatalog.template(readyBot.templateId),
-                                instance = readyBot,
-                            )
-                        },
+                },
+                onStart = { startBot(controlBot) },
+                onStop = stopBot,
+                onRestart = { startBot(controlBot) },
+                onEdit = {
+                    configRequest = BotConfigRequest(
+                        template = BotCatalog.template(controlBot.templateId),
+                        instance = controlBot,
                     )
-                }
-                else -> {
-                    IdleBotHeroCard()
-                }
-            }
-        }
-
-        // ---- Saved bots (horizontal) ----
-        if (bots.isNotEmpty()) {
-            item {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "SAVED BOTS",
-                            style = MtType.labelEyebrow,
-                            color = mt.secondaryDeep,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${bots.size} configured",
-                            style = MtType.caption,
-                            color = mt.ink3,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(end = 4.dp),
-                    ) {
-                        items(bots, key = { it.id }) { bot ->
-                            SavedBotCard(
-                                bot = bot,
-                                accountName = accountLabel(bot.accountId, runtime.brokerProfiles),
-                                now = now,
-                                onOpen = {
-                                    configRequest = BotConfigRequest(
-                                        template = BotCatalog.template(bot.templateId),
-                                        instance = bot,
-                                    )
-                                },
-                                onDelete = { deleteTarget = bot },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---- Strategy templates ----
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "STRATEGY VAULT",
-                        style = MtType.labelEyebrow,
-                        color = mt.secondaryDeep,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Built-in MT5 strategies",
-                        style = MtType.titleMd,
-                        color = mt.ink,
-                    )
-                }
-                BotIcon(color = CrimsonPalette.Ember, size = 20.dp)
-            }
-        }
-
-        items(BotCatalog.templates, key = { "template_${it.id}" }) { template ->
-            StrategyCard(
-                template = template,
-                saved = bots.any { it.id == template.id || it.templateId == template.id },
-                onConfigure = {
-                    val instance = BotStore.instanceOf(context, template.id)
-                    configRequest = BotConfigRequest(template = template, instance = instance)
+                },
+                onDismissError = {
+                    BotController.clearError(context)
+                    readyBotId = controlBot.id
                 },
             )
         }
 
-        // ---- Custom experts ----
-        item {
-            Column {
-                Text(
-                    text = "CUSTOM EXPERTS",
-                    style = MtType.labelEyebrow,
-                    color = mt.secondaryDeep,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Your uploaded MQL5 experts",
-                    style = MtType.titleMd,
-                    color = mt.ink,
+        // ---- Saved configurations (dense rows) ----
+        if (savedBots.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Saved bots",
+                    eyebrow = "CONFIGURATIONS",
+                    count = "${savedBots.size}",
                 )
             }
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CrimsonPalette.Ink2)
+                        .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(12.dp)),
+                ) {
+                    savedBots.forEachIndexed { idx, bot ->
+                        val template = BotCatalog.template(bot.templateId)
+                        val accent = template?.let { botAccent(it) } ?: CrimsonPalette.Ember
+                        DenseRow(
+                            title = bot.name,
+                            subtitle = "${bot.symbol} · ${bot.period} · ${accountLabel(bot.accountId, runtime.brokerProfiles)}",
+                            leading = { BotGlyphTile(accent = accent, size = 24.dp, iconSize = 13.dp) },
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (bot.updatedAt > 0L) {
+                                        Text(
+                                            text = fmtRelative((now - bot.updatedAt).coerceAtLeast(0L)),
+                                            style = MtType.caption.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+                                            color = CrimsonPalette.TextMuted,
+                                            maxLines = 1,
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(8.dp))
+                                            .pressScale(haptic = true) { deleteTarget = bot },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CloseXIcon(color = CrimsonPalette.TextMuted, size = 12.dp)
+                                    }
+                                }
+                            },
+                            onClick = {
+                                configRequest = BotConfigRequest(
+                                    template = template,
+                                    instance = bot,
+                                )
+                            },
+                        )
+                        if (idx < savedBots.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 46.dp)
+                                    .height(1.dp)
+                                    .background(CrimsonPalette.Hairline),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Strategy templates: compact 2-column grid ----
+        item {
+            SectionHeader(
+                title = "Strategy vault",
+                eyebrow = "BUILT-IN MT5",
+                count = "${BotCatalog.templates.size}",
+            )
+        }
+        items(
+            items = BotCatalog.templates.chunked(2),
+            key = { row -> "template_row_${row.first().id}" },
+        ) { rowTemplates ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rowTemplates.forEach { template ->
+                    StrategyCard(
+                        template = template,
+                        saved = bots.any { it.id == template.id || it.templateId == template.id },
+                        onConfigure = {
+                            val instance = BotStore.instanceOf(context, template.id)
+                            configRequest = BotConfigRequest(template = template, instance = instance)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (rowTemplates.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // ---- Custom experts ----
+        item {
+            SectionHeader(
+                title = "Custom experts",
+                eyebrow = "MQL5",
+                count = "${customExperts.size}",
+            )
         }
 
         if (customExperts.isEmpty()) {
             item {
-                GlassCard(
-                    cornerRadius = 18.dp,
-                    contentPadding = PaddingValues(16.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        EditCodeIcon(color = mt.ink3, size = 20.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "No custom experts yet. Upload or edit an .mq5 expert in Jobs, or upload one through the Agent API (PUT /v1/experts/{name}).",
-                            style = MtType.bodySm,
-                            color = mt.ink2,
-                        )
-                    }
-                }
+                EmptyState(
+                    title = "No custom experts yet",
+                    subtitle = "Upload or edit an .mq5 expert in Jobs, or PUT /v1/experts/{name} through the Agent API.",
+                )
             }
         } else {
-            items(customExperts, key = { "expert_${it.name}" }) { expert ->
-                CustomExpertCard(
-                    expert = expert,
-                    saved = bots.any {
-                        it.templateId == "custom" &&
-                            it.expertName.equals(expert.name, ignoreCase = true)
-                    },
-                    onConfigure = {
-                        val existing = bots.firstOrNull {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CrimsonPalette.Ink2)
+                        .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(12.dp)),
+                ) {
+                    customExperts.forEachIndexed { idx, expert ->
+                        val saved = bots.any {
                             it.templateId == "custom" &&
                                 it.expertName.equals(expert.name, ignoreCase = true)
                         }
-                        val instance = existing ?: BotInstance(
-                            id = "custom_${expert.name}",
-                            templateId = "custom",
-                            name = expert.name,
-                            expertName = expert.name,
-                            symbol = "EURUSD",
-                            period = "M15",
-                            params = emptyMap(),
-                            accountId = "",
+                        DenseRow(
+                            title = expert.name,
+                            subtitle = if (expert.isBuiltIn) "Built-in expert" else "Custom MQL5 expert",
+                            leading = {
+                                BotGlyphTile(
+                                    accent = CrimsonPalette.Ember,
+                                    size = 24.dp,
+                                    iconSize = 13.dp,
+                                    isCode = true,
+                                )
+                            },
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (saved) {
+                                        CheckIcon(color = CrimsonPalette.Emerald, size = 13.dp)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = "Configure",
+                                        style = MtType.buttonMd.copy(fontSize = 10.5.sp),
+                                        color = CrimsonPalette.Ember,
+                                    )
+                                }
+                            },
+                            onClick = {
+                                val existing = bots.firstOrNull {
+                                    it.templateId == "custom" &&
+                                        it.expertName.equals(expert.name, ignoreCase = true)
+                                }
+                                val instance = existing ?: BotInstance(
+                                    id = "custom_${expert.name}",
+                                    templateId = "custom",
+                                    name = expert.name,
+                                    expertName = expert.name,
+                                    symbol = "EURUSD",
+                                    period = "M15",
+                                    params = emptyMap(),
+                                    accountId = "",
+                                )
+                                configRequest = BotConfigRequest(template = null, instance = instance)
+                            },
                         )
-                        configRequest = BotConfigRequest(template = null, instance = instance)
-                    },
-                )
+                        if (idx < customExperts.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 46.dp)
+                                    .height(1.dp)
+                                    .background(CrimsonPalette.Hairline),
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(8.dp)) }
+        item { Spacer(modifier = Modifier.height(4.dp)) }
     }
 
     // ---- Config sheet ----
@@ -456,39 +469,43 @@ fun BotsScreen(
     if (toDelete != null) {
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            containerColor = CrimsonPalette.GlassSurfaceSolid,
+            containerColor = MaterialTheme.mtColors.dialogSurface,
             titleContentColor = CrimsonPalette.TextPrimary,
             textContentColor = CrimsonPalette.TextSecondary,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = {
                 Text(
                     text = "Delete ${toDelete.name}?",
-                    fontWeight = FontWeight.SemiBold,
+                    style = MtType.titleLg.copy(fontSize = 15.sp),
+                    color = CrimsonPalette.TextPrimary,
                 )
             },
             text = {
-                Text("The saved configuration is removed from this device. The strategy template stays available in the vault.")
+                Text(
+                    text = "The saved configuration is removed from this device. The strategy template stays available in the vault.",
+                    style = MtType.bodyMd,
+                    color = CrimsonPalette.TextSecondary,
+                )
             },
             confirmButton = {
-                Button(
+                PrimaryButton(
+                    text = "Delete",
                     onClick = {
                         deleteTarget = null
                         BotStore.delete(context, toDelete.id)
                         if (readyBotId == toDelete.id) readyBotId = null
                         onShowMessage("Deleted ${toDelete.name}")
                     },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CrimsonPalette.LossRed,
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Text("Delete", fontWeight = FontWeight.SemiBold)
-                }
+                    height = 38.dp,
+                )
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) {
-                    Text("Cancel", color = CrimsonPalette.Ember)
+                    Text(
+                        text = "Cancel",
+                        style = MtType.buttonMd,
+                        color = CrimsonPalette.TextSecondary,
+                    )
                 }
             },
         )
@@ -496,478 +513,315 @@ fun BotsScreen(
 }
 
 @Composable
-private fun IdleBotHeroCard() {
-    val mt = MaterialTheme.mtColors
-    GlassCard(
-        cornerRadius = 22.dp,
-        accentGlow = false,
-        contentPadding = PaddingValues(18.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(CrimsonPalette.Crimson.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                BotIcon(color = CrimsonPalette.Crimson, size = 24.dp)
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "NO ACTIVE BOT",
-                    style = MtType.labelEyebrow,
-                    color = CrimsonPalette.Ember,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "No bot is deployed",
-                    style = MtType.titleLg,
-                    color = mt.ink,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Pick a strategy below, tune its parameters and press Start bot.",
-                    style = MtType.bodySm,
-                    color = mt.ink2,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReadyBotCard(
+private fun Mt5ControlCard(
     bot: BotInstance,
-    profiles: List<BrokerProfile>,
-    onStart: () -> Unit,
-    onEdit: () -> Unit,
-) {
-    val mt = MaterialTheme.mtColors
-    val template = BotCatalog.template(bot.templateId)
-    val accent = template?.let { botAccent(it) } ?: CrimsonPalette.Ember
-    GlassCard(
-        cornerRadius = 22.dp,
-        accentGlow = true,
-        contentPadding = PaddingValues(18.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                BotIcon(color = accent, size = 22.dp)
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "READY TO DEPLOY",
-                    style = MtType.labelEyebrow,
-                    color = CrimsonPalette.Ember,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = bot.name,
-                    style = MtType.titleLg,
-                    color = mt.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${bot.symbol} · ${bot.period} · ${template?.strategyLabel ?: bot.expertName}",
-                    style = MtType.bodySm,
-                    color = mt.ink2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BotPhasePill(phase = BotPhase.STOPPED)
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF101017),
-                border = BorderStroke(1.dp, mt.divider),
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                    Text(
-                        text = "EXPERT",
-                        style = MtType.labelEyebrow,
-                        color = mt.ink3,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = bot.expertName,
-                        style = MtType.numericXs.copy(fontSize = 11.5.sp),
-                        color = mt.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF101017),
-                border = BorderStroke(1.dp, mt.divider),
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                    Text(
-                        text = "ACCOUNT",
-                        style = MtType.labelEyebrow,
-                        color = mt.ink3,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = accountLabel(bot.accountId, profiles),
-                        style = MtType.bodySm,
-                        color = mt.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedButton(
-                onClick = onEdit,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.2.dp, mt.outlineStrong),
-            ) {
-                Text("Edit config", style = MtType.buttonMd, color = mt.ink)
-            }
-            Button(
-                onClick = onStart,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CrimsonPalette.Crimson,
-                    contentColor = Color.White,
-                ),
-            ) {
-                BoltIcon(color = Color.White, size = 16.dp)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Start bot", style = MtType.buttonMd, color = Color.White)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActiveBotHeroCard(
-    bot: BotInstance?,
     run: BotRun,
     eaOnline: Boolean,
+    autoStart: Boolean,
+    onAutoStartChange: (Boolean) -> Unit,
+    onStart: () -> Unit,
     onStop: () -> Unit,
-    onRetry: () -> Unit,
+    onRestart: () -> Unit,
+    onEdit: () -> Unit,
     onDismissError: () -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     val phase = run.phase
-    val template = bot?.let { BotCatalog.template(it.templateId) }
-    val accent = template?.let { botAccent(it) } ?: CrimsonPalette.Ember
+    val template = BotCatalog.template(bot.templateId)
+    val detail = "${bot.symbol} · ${bot.period} · ${template?.strategyLabel ?: bot.expertName}"
     val busy = phase == BotPhase.STARTING || phase == BotPhase.ATTACHING
-    val displayName = bot?.name ?: template?.name ?: run.botId ?: "Bot"
-    val detail = if (bot != null) {
-        "${bot.symbol} · ${bot.period} · ${template?.strategyLabel ?: bot.expertName}"
-    } else {
-        run.message
-    }
-    val ageMs = if (run.startedAt > 0L) {
+    val running = phase == BotPhase.RUNNING
+    val elapsed = if (run.startedAt > 0L) {
         (System.currentTimeMillis() - run.startedAt).coerceAtLeast(0L)
     } else {
         0L
     }
 
     GlassCard(
-        cornerRadius = 22.dp,
-        accentGlow = true,
-        contentPadding = PaddingValues(18.dp),
+        cornerRadius = 12.dp,
+        accentGlow = running,
+        contentPadding = PaddingValues(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                BotIcon(color = accent, size = 23.dp)
-            }
-            Spacer(modifier = Modifier.width(12.dp))
+            BotGlyphTile(
+                accent = CrimsonPalette.Crimson,
+                size = 32.dp,
+                iconSize = 16.dp,
+            )
+            Spacer(modifier = Modifier.width(9.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (phase == BotPhase.RUNNING) "ACTIVE BOT" else "BOT RUN",
-                    style = MtType.labelEyebrow,
-                    color = CrimsonPalette.Ember,
+                    text = "MT5 CONTROL",
+                    style = MtType.labelEyebrow.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                    color = CrimsonPalette.TextMuted,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
-                    text = displayName,
-                    style = MtType.titleLg,
-                    color = mt.ink,
+                    text = bot.name,
+                    style = MtType.titleMd.copy(fontSize = 13.sp, lineHeight = 17.sp),
+                    color = CrimsonPalette.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (detail.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = detail,
-                        style = MtType.bodySm,
-                        color = mt.ink2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = detail,
+                    style = MtType.numericXs.copy(fontSize = 9.5.sp, lineHeight = 13.sp),
+                    color = CrimsonPalette.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             BotPhasePill(phase = phase)
         }
 
         if (busy) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(CircleShape),
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp)),
                 color = CrimsonPalette.Ember,
-                trackColor = Color(0xFF232330),
+                trackColor = CrimsonPalette.Ink3,
             )
         }
 
-        if (run.message.isNotBlank()) {
-            Spacer(modifier = Modifier.height(10.dp))
-            if (phase == BotPhase.ERROR) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = CrimsonPalette.LossRed.copy(alpha = 0.10f),
-                    border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.4f)),
+        if (phase != BotPhase.STOPPED && run.message.isNotBlank()) {
+            val isError = phase == BotPhase.ERROR
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = if (isError) CrimsonPalette.LossRed.copy(alpha = 0.10f) else CrimsonPalette.Ink3,
+                border = BorderStroke(
+                    1.dp,
+                    if (isError) CrimsonPalette.LossRed.copy(alpha = 0.38f) else CrimsonPalette.Hairline,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 15.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
+                    if (isError) {
+                        AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 13.dp)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    when {
+                                        running && eaOnline -> CrimsonPalette.Emerald
+                                        running -> CrimsonPalette.Amber
+                                        else -> CrimsonPalette.Amber
+                                    },
+                                ),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = run.message,
+                        style = MtType.bodySm.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                        color = if (isError) CrimsonPalette.TextPrimary else CrimsonPalette.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!isError && run.jobId != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = run.message,
-                            style = MtType.bodySm,
-                            color = mt.onLossContainer,
+                            text = "JOB ${run.jobId}",
+                            style = MtType.numericXs.copy(fontSize = 9.sp),
+                            color = CrimsonPalette.TextMuted,
+                            maxLines = 1,
+                        )
+                    } else if (!isError && elapsed > 0L) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = fmtElapsed(elapsed),
+                            style = MtType.numericXs.copy(fontSize = 9.sp),
+                            color = CrimsonPalette.TextMuted,
+                            maxLines = 1,
                         )
                     }
                 }
-            } else {
-                Text(
-                    text = run.message,
-                    style = MtType.bodySm,
-                    color = if (phase == BotPhase.RUNNING) mt.onProfitContainer else mt.ink2,
-                )
             }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (phase == BotPhase.RUNNING) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (eaOnline) CrimsonPalette.SuccessGreen else CrimsonPalette.Amber,
-                        ),
-                )
-                Spacer(modifier = Modifier.width(7.dp))
-                Text(
-                    text = if (eaOnline) "EA online — heartbeat live" else "Waiting for EA heartbeat",
-                    style = MtType.caption,
-                    color = if (eaOnline) CrimsonPalette.SuccessGreen else CrimsonPalette.Amber,
-                    modifier = Modifier.weight(1f),
-                )
-            } else if (run.jobId != null) {
-                Text(
-                    text = "JOB ${run.jobId}",
-                    style = MtType.numericXs,
-                    color = mt.ink3,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else if (ageMs > 0L) {
-                Text(
-                    text = fmtElapsed(ageMs),
-                    style = MtType.numericXs,
-                    color = mt.ink3,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-            if (run.jobId != null && phase != BotPhase.RUNNING) {
-                Text(
-                    text = fmtElapsed(ageMs),
-                    style = MtType.numericXs,
-                    color = mt.ink3,
-                )
+            when (phase) {
+                BotPhase.STARTING, BotPhase.ATTACHING -> {
+                    OutlineButton(
+                        text = "Stop / cancel",
+                        onClick = onStop,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                        accent = CrimsonPalette.LossRed,
+                        container = CrimsonPalette.LossContainer,
+                    )
+                    OutlineButton(
+                        text = "Edit",
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                    )
+                }
+                BotPhase.RUNNING -> {
+                    OutlineButton(
+                        text = "Stop",
+                        onClick = onStop,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                        accent = CrimsonPalette.LossRed,
+                        container = CrimsonPalette.LossContainer,
+                        leadingIcon = { tint -> PowerIcon(color = tint, size = 13.dp) },
+                    )
+                    OutlineButton(
+                        text = "Restart",
+                        onClick = onRestart,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                    )
+                    IconAction(
+                        contentDescription = "Edit bot",
+                        onClick = onEdit,
+                        size = 30.dp,
+                        icon = { tint -> EditCodeIcon(color = tint, size = 15.dp) },
+                    )
+                }
+                BotPhase.PAUSED -> {
+                    PrimaryButton(
+                        text = "Resume",
+                        onClick = onRestart,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                    )
+                    OutlineButton(
+                        text = "Stop",
+                        onClick = onStop,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                        accent = CrimsonPalette.LossRed,
+                        container = CrimsonPalette.LossContainer,
+                    )
+                    IconAction(
+                        contentDescription = "Edit bot",
+                        onClick = onEdit,
+                        size = 30.dp,
+                        icon = { tint -> EditCodeIcon(color = tint, size = 15.dp) },
+                    )
+                }
+                BotPhase.ERROR -> {
+                    PrimaryButton(
+                        text = "Retry start",
+                        onClick = onRestart,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                    )
+                    OutlineButton(
+                        text = "Dismiss",
+                        onClick = onDismissError,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                    )
+                    IconAction(
+                        contentDescription = "Edit bot",
+                        onClick = onEdit,
+                        size = 30.dp,
+                        icon = { tint -> EditCodeIcon(color = tint, size = 15.dp) },
+                    )
+                }
+                BotPhase.STOPPED -> {
+                    PrimaryButton(
+                        text = "Start",
+                        onClick = onStart,
+                        modifier = Modifier.weight(1.2f),
+                        height = 36.dp,
+                        haptic = true,
+                        leadingIcon = { tint -> BoltIcon(color = tint, size = 14.dp) },
+                    )
+                    OutlineButton(
+                        text = "Edit",
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f),
+                        height = 36.dp,
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        when (phase) {
-            BotPhase.STARTING, BotPhase.ATTACHING -> {
-                OutlinedButton(
-                    onClick = onStop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.2.dp, CrimsonPalette.LossRed.copy(alpha = 0.55f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = CrimsonPalette.LossRed.copy(alpha = 0.09f),
-                    ),
-                ) {
-                    Text("Stop / Cancel", style = MtType.buttonMd, color = mt.onLossContainer)
-                }
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(CrimsonPalette.Hairline),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Auto-start on launch",
+                    style = MtType.bodySm.copy(fontWeight = FontWeight.SemiBold),
+                    color = CrimsonPalette.TextPrimary,
+                )
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = if (autoStart) {
+                        "Starts the active bot once the MT5 runtime is ready."
+                    } else {
+                        "Start bots manually after launch."
+                    },
+                    style = MtType.caption.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = CrimsonPalette.TextMuted,
+                    maxLines = 2,
+                )
             }
-            BotPhase.RUNNING -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (bot != null) {
-                        OutlinedButton(
-                            onClick = onRetry,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.2.dp, mt.outlineStrong),
-                        ) {
-                            Text("Restart", style = MtType.buttonMd, color = mt.ink)
-                        }
-                    }
-                    Button(
-                        onClick = onStop,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CrimsonPalette.LossRed.copy(alpha = 0.9f),
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        PowerIcon(color = Color.White, size = 15.dp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Stop bot", style = MtType.buttonMd, color = Color.White)
-                    }
-                }
-            }
-            BotPhase.PAUSED -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (bot != null) {
-                        Button(
-                            onClick = onRetry,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CrimsonPalette.Crimson,
-                                contentColor = Color.White,
-                            ),
-                        ) {
-                            Text("Resume bot", style = MtType.buttonMd, color = Color.White)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onStop,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.2.dp, CrimsonPalette.LossRed.copy(alpha = 0.55f)),
-                    ) {
-                        Text("Stop", style = MtType.buttonMd, color = mt.onLossContainer)
-                    }
-                }
-            }
-            BotPhase.ERROR -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (bot != null) {
-                        Button(
-                            onClick = onRetry,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CrimsonPalette.Crimson,
-                                contentColor = Color.White,
-                            ),
-                        ) {
-                            Text("Retry start", style = MtType.buttonMd, color = Color.White)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onDismissError,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.2.dp, mt.outlineStrong),
-                    ) {
-                        Text("Dismiss", style = MtType.buttonMd, color = mt.ink)
-                    }
-                }
-            }
-            BotPhase.STOPPED -> {
-                if (bot != null) {
-                    Button(
-                        onClick = onRetry,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CrimsonPalette.Crimson,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text("Start bot", style = MtType.buttonMd, color = Color.White)
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+                checked = autoStart,
+                onCheckedChange = onAutoStartChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = CrimsonPalette.Crimson,
+                    uncheckedThumbColor = CrimsonPalette.TextSecondary,
+                    uncheckedTrackColor = CrimsonPalette.Ink3,
+                    uncheckedBorderColor = CrimsonPalette.Hairline,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BotGlyphTile(
+    accent: Color,
+    size: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
+    isCode: Boolean = false,
+) {
+    val shape = RoundedCornerShape(size * 0.28f)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .background(accent.copy(alpha = 0.13f))
+            .border(1.dp, accent.copy(alpha = 0.30f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isCode) {
+            EditCodeIcon(color = accent, size = iconSize)
+        } else {
+            BotIcon(color = accent, size = iconSize)
         }
     }
 }
@@ -978,128 +832,32 @@ private fun BotPhasePill(phase: BotPhase) {
         BotPhase.STOPPED -> CrimsonPalette.TextMuted
         BotPhase.STARTING -> CrimsonPalette.Amber
         BotPhase.ATTACHING -> CrimsonPalette.Ember
-        BotPhase.RUNNING -> CrimsonPalette.SuccessGreen
+        BotPhase.RUNNING -> CrimsonPalette.Emerald
         BotPhase.PAUSED -> CrimsonPalette.Amber
         BotPhase.ERROR -> CrimsonPalette.LossRed
     }
-    Surface(
-        shape = CircleShape,
-        color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(color),
-            )
-            Text(
-                text = phase.name,
-                style = MtType.labelChip,
-                color = color,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SavedBotCard(
-    bot: BotInstance,
-    accountName: String,
-    now: Long,
-    onOpen: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val mt = MaterialTheme.mtColors
-    val template = BotCatalog.template(bot.templateId)
-    val accent = template?.let { botAccent(it) } ?: CrimsonPalette.Ember
-    Surface(
+    val shape = RoundedCornerShape(6.dp)
+    Row(
         modifier = Modifier
-            .width(218.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(18.dp),
-        color = CrimsonPalette.GlassSurface,
-        border = BorderStroke(1.dp, mt.glassBorder),
+            .clip(shape)
+            .background(color.copy(alpha = 0.13f))
+            .border(1.dp, color.copy(alpha = 0.40f), shape)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BotIcon(color = accent, size = 19.dp)
-                }
-                Spacer(modifier = Modifier.width(9.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = bot.name,
-                        style = MtType.titleMd,
-                        color = mt.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = template?.strategyLabel ?: "Custom expert",
-                        style = MtType.caption,
-                        color = mt.ink3,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onDelete),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CloseXIcon(color = mt.ink3, size = 12.dp)
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = accent.copy(alpha = 0.11f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
-            ) {
-                Text(
-                    text = "${bot.symbol} · ${bot.period}",
-                    style = MtType.numericXs.copy(fontWeight = FontWeight.Medium),
-                    color = accent,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = accountName,
-                style = MtType.caption,
-                color = mt.ink2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = if (bot.updatedAt > 0L) {
-                    "Saved ${fmtRelative((now - bot.updatedAt).coerceAtLeast(0L))}"
-                } else {
-                    "Tap to configure"
-                },
-                style = MtType.caption,
-                color = mt.ink3,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color),
+        )
+        Text(
+            text = phase.name,
+            style = MtType.labelChip.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+            color = color,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1108,239 +866,93 @@ private fun StrategyCard(
     template: BotTemplate,
     saved: Boolean,
     onConfigure: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val mt = MaterialTheme.mtColors
     val accent = botAccent(template)
-    GlassCard(
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onConfigure),
-        cornerRadius = 20.dp,
-        accentGlow = saved,
-        contentPadding = PaddingValues(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = accent.copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-                    ) {
-                        Text(
-                            text = template.badge,
-                            style = MtType.labelChip,
-                            color = accent,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF14141C),
-                        border = BorderStroke(1.dp, mt.glassBorder),
-                    ) {
-                        Text(
-                            text = template.risk.label.uppercase(Locale.US),
-                            style = MtType.labelChip,
-                            color = mt.ink2,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(9.dp))
-                Text(
-                    text = template.name,
-                    style = MtType.titleLg,
-                    color = mt.ink,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = template.tagline,
-                    style = MtType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                    color = CrimsonPalette.Ember,
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                BotIcon(color = accent, size = 22.dp)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = template.description,
-            style = MtType.bodySm,
-            color = mt.ink2,
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            template.tags.forEach { tag ->
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = Color(0xFF111118),
-                    border = BorderStroke(1.dp, mt.divider),
-                ) {
-                    Text(
-                        text = tag,
-                        style = MtType.caption,
-                        color = mt.ink2,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "DEFAULT PAIR",
-                    style = MtType.labelEyebrow,
-                    color = mt.ink3,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${template.defaultSymbol} · ${template.defaultPeriod}",
-                    style = MtType.numericXs.copy(fontWeight = FontWeight.Medium),
-                    color = mt.ink,
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "STRATEGY",
-                    style = MtType.labelEyebrow,
-                    color = mt.ink3,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = template.strategyLabel,
-                    style = MtType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                    color = mt.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (saved) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    CheckIcon(color = CrimsonPalette.SuccessGreen, size = 14.dp)
-                    Text(
-                        text = "saved config",
-                        style = MtType.caption,
-                        color = CrimsonPalette.SuccessGreen,
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-            Button(
-                onClick = onConfigure,
-                modifier = Modifier.height(40.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accent.copy(alpha = 0.18f),
-                    contentColor = accent,
-                ),
-                border = BorderStroke(1.1.dp, accent.copy(alpha = 0.55f)),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-            ) {
-                Text(
-                    text = if (saved) "Edit & deploy" else "Configure",
-                    style = MtType.buttonMd,
-                    color = accent,
-                )
-            }
+    val shape = RoundedCornerShape(12.dp)
+    val paramsSummary = remember(template.id) {
+        template.params.take(2).joinToString(" · ") { spec ->
+            val value = template.defaultParams[spec.key] ?: spec.defaultValue
+            "${spec.label} $value"
         }
     }
-}
-
-@Composable
-private fun CustomExpertCard(
-    expert: ExpertEntry,
-    saved: Boolean,
-    onConfigure: () -> Unit,
-) {
-    val mt = MaterialTheme.mtColors
-    val accent = CrimsonPalette.Ember
-    GlassCard(
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onConfigure),
-        cornerRadius = 20.dp,
-        accentGlow = saved,
-        contentPadding = PaddingValues(16.dp),
+    Column(
+        modifier = modifier
+            .height(116.dp)
+            .clip(shape)
+            .background(CrimsonPalette.Ink2)
+            .border(
+                1.dp,
+                if (saved) accent.copy(alpha = 0.35f) else CrimsonPalette.Hairline,
+                shape,
+            )
+            .pressScale(haptic = true, onClick = onConfigure)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(accent.copy(alpha = 0.13f))
+                    .border(1.dp, accent.copy(alpha = 0.32f), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                EditCodeIcon(color = accent, size = 19.dp)
-            }
-            Spacer(modifier = Modifier.width(11.dp))
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = expert.name,
-                    style = MtType.titleMd,
-                    color = mt.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(1.dp))
-                Text(
-                    text = if (expert.isBuiltIn) "Built-in expert" else "Custom MQL5 expert",
-                    style = MtType.caption,
-                    color = mt.ink3,
+                    text = template.risk.label.uppercase(Locale.US),
+                    style = MtType.labelChip.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                    color = accent,
                     maxLines = 1,
                 )
             }
+            Spacer(modifier = Modifier.weight(1f))
             if (saved) {
-                CheckIcon(color = CrimsonPalette.SuccessGreen, size = 16.dp)
-                Spacer(modifier = Modifier.width(6.dp))
+                CheckIcon(color = CrimsonPalette.Emerald, size = 12.dp)
             }
-            Button(
-                onClick = onConfigure,
-                modifier = Modifier.height(38.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accent.copy(alpha = 0.16f),
-                    contentColor = accent,
-                ),
-                border = BorderStroke(1.1.dp, accent.copy(alpha = 0.5f)),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-            ) {
-                Text("Configure", style = MtType.buttonMd, color = accent)
-            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Text(
+            text = template.name,
+            style = MtType.titleMd.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
+            color = CrimsonPalette.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(1.dp))
+        Text(
+            text = template.tagline,
+            style = MtType.bodySm.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+            color = CrimsonPalette.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = if (paramsSummary.isBlank()) {
+                "${template.defaultSymbol} · ${template.defaultPeriod}"
+            } else {
+                paramsSummary
+            },
+            style = MtType.numericXs.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+            color = CrimsonPalette.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (saved) "Saved · edit" else "Configure",
+                style = MtType.buttonMd.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                color = accent,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = template.defaultSymbol,
+                style = MtType.numericXs.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                color = CrimsonPalette.TextMuted,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -1354,11 +966,8 @@ private fun BotConfigSheet(
     onSave: (BotInstance) -> Unit,
     onStart: (BotInstance) -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     val accent = template?.let { botAccent(it) } ?: CrimsonPalette.Ember
     val specs = template?.params ?: emptyList()
-    val maxParam = specs.maxOfOrNull { it.max ?: 0.0 } ?: 0.0
-    val useExtraTopInset = maxParam < 0.0 // always false; keeps layout stable
 
     var name by remember(initial.id) {
         mutableStateOf(initial.name.ifBlank { template?.name ?: initial.expertName })
@@ -1403,25 +1012,6 @@ private fun BotConfigSheet(
     val allErrors = fieldErrors + crossErrors
     val symbolError = if (symbol.trim().isEmpty()) "Symbol is required" else null
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = CrimsonPalette.Crimson,
-        unfocusedBorderColor = mt.glassBorder,
-        focusedTextColor = mt.ink,
-        unfocusedTextColor = mt.ink,
-        cursorColor = CrimsonPalette.Ember,
-        focusedLabelColor = CrimsonPalette.Ember,
-        unfocusedLabelColor = mt.ink3,
-        errorBorderColor = CrimsonPalette.LossRed,
-        errorLabelColor = CrimsonPalette.LossRed,
-        errorTextColor = mt.ink,
-        focusedSupportingTextColor = mt.ink3,
-        unfocusedSupportingTextColor = mt.ink3,
-        errorSupportingTextColor = CrimsonPalette.LossRed,
-        focusedContainerColor = Color.Transparent,
-        unfocusedContainerColor = Color.Transparent,
-        errorContainerColor = Color.Transparent,
-    )
-
     val submit: (Boolean) -> Unit = { start ->
         val firstError = symbolError
             ?: allErrors.values.firstOrNull()
@@ -1464,7 +1054,7 @@ private fun BotConfigSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = if (useExtraTopInset) 36.dp else 36.dp),
+                .padding(top = 28.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Surface(
@@ -1472,204 +1062,135 @@ private fun BotConfigSheet(
                     .fillMaxWidth()
                     .fillMaxHeight(0.94f)
                     .imePadding(),
-                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-                color = CrimsonPalette.GlassSurfaceSolid,
-                border = BorderStroke(1.dp, mt.glassBorder),
+                shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
+                color = MaterialTheme.mtColors.dialogSurface,
+                border = BorderStroke(1.dp, CrimsonPalette.Hairline),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .navigationBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                        .navigationBarsPadding(),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                    // Sheet header
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .padding(top = 8.dp),
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(accent.copy(alpha = 0.15f)),
+                            modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            BotIcon(color = accent, size = 20.dp)
+                            SheetHandle()
                         }
-                        Spacer(modifier = Modifier.width(11.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (template != null) "CONFIGURE STRATEGY" else "CONFIGURE CUSTOM EXPERT",
-                                style = MtType.labelEyebrow,
-                                color = mt.secondaryDeep,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = template?.name ?: initial.expertName,
-                                style = MtType.titleLg,
-                                color = mt.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (template != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${template.strategyLabel} · ${template.expertName}",
-                                    style = MtType.caption,
-                                    color = mt.ink3,
+                                    text = if (template != null) {
+                                        "CONFIGURE STRATEGY"
+                                    } else {
+                                        "CONFIGURE CUSTOM EXPERT"
+                                    },
+                                    style = MtType.labelEyebrow.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                                    color = accent,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = template?.name ?: initial.expertName,
+                                    style = MtType.titleLg.copy(fontSize = 15.sp, lineHeight = 19.sp),
+                                    color = CrimsonPalette.TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (template != null) {
+                                    Text(
+                                        text = "${template.strategyLabel} · ${template.expertName}",
+                                        style = MtType.caption.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                                        color = CrimsonPalette.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(9.dp))
+                                    .pressScale(haptic = true, onClick = onDismiss),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CloseXIcon(color = CrimsonPalette.TextSecondary, size = 13.dp)
                             }
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0xFF1A1A24),
-                            border = BorderStroke(1.dp, mt.glassBorder),
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onDismiss),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                CloseXIcon(color = mt.ink2, size = 14.dp)
-                            }
-                        }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // ---- Name ----
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Bot name") },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = fieldColors,
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // ---- Symbol ----
-                    Text(
-                        text = "SYMBOL",
-                        style = MtType.labelEyebrow,
-                        color = mt.ink3,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = symbol,
-                        onValueChange = { symbol = it.uppercase(Locale.US) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        isError = symbolError != null,
-                        label = { Text("Symbol") },
-                        supportingText = {
-                            Text(
-                                text = symbolError ?: "Pick a quick symbol or type any broker symbol.",
-                                style = MtType.caption,
-                            )
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = fieldColors,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
+                    // Scrollable form
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp)
+                            .padding(top = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        BotCatalog.defaultSymbols().forEach { sym ->
-                            BotChoiceChip(
-                                label = sym,
-                                selected = symbol.trim().equals(sym, ignoreCase = true),
-                                accent = accent,
-                                onClick = { symbol = sym },
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // ---- Timeframe ----
-                    Text(
-                        text = "TIMEFRAME",
-                        style = MtType.labelEyebrow,
-                        color = mt.ink3,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        periodOptions.forEach { tf ->
-                            BotChoiceChip(
-                                label = tf,
-                                selected = period.trim().equals(tf, ignoreCase = true),
-                                accent = accent,
-                                onClick = { period = tf },
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // ---- Account ----
-                    Text(
-                        text = "ACCOUNT",
-                        style = MtType.labelEyebrow,
-                        color = mt.ink3,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        BotChoiceChip(
-                            label = "Active account",
-                            selected = accountId.isBlank(),
-                            accent = accent,
-                            onClick = { accountId = "" },
+                        BotField(
+                            label = "Bot name",
+                            value = name,
+                            onValueChange = { name = it },
+                            mono = false,
                         )
-                        profiles.forEach { profile ->
-                            val label = profile.name.ifBlank {
-                                profile.login.ifBlank { "Account" }
-                            }
-                            BotChoiceChip(
-                                label = label,
-                                selected = accountId == profile.id,
-                                accent = accent,
-                                onClick = { accountId = profile.id },
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Text(
-                        text = if (profiles.isEmpty()) {
-                            "No saved broker profiles yet. The active account from Setup is used."
-                        } else {
-                            "The chosen profile is activated before the bot starts."
-                        },
-                        style = MtType.caption,
-                        color = mt.ink3,
-                    )
 
-                    // ---- Parameters ----
-                    if (specs.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(16.dp))
+                        BotField(
+                            label = "Symbol",
+                            value = symbol,
+                            onValueChange = { symbol = it.uppercase(Locale.US) },
+                            isError = symbolError != null,
+                            helper = symbolError ?: "Pick a quick symbol or type any broker symbol.",
+                        )
+                        FilterChipRow(
+                            options = BotCatalog.defaultSymbols().map { ChipOption(it, it) },
+                            selected = setOf(symbol.trim().uppercase(Locale.US)),
+                            onToggle = { symbol = it },
+                        )
+
+                        BotGroupLabel("TIMEFRAME")
+                        FilterChipRow(
+                            options = periodOptions.map { ChipOption(it, it) },
+                            selected = setOf(period.trim().uppercase(Locale.US)),
+                            onToggle = { period = it },
+                        )
+
+                        BotGroupLabel("ACCOUNT")
+                        FilterChipRow(
+                            options = buildList {
+                                add(ChipOption("", "Active account"))
+                                profiles.forEach { profile ->
+                                    val label = profile.name.ifBlank {
+                                        profile.login.ifBlank { "Account" }
+                                    }
+                                    add(ChipOption(profile.id, label))
+                                }
+                            },
+                            selected = setOf(accountId),
+                            onToggle = { accountId = it },
+                        )
                         Text(
-                            text = "STRATEGY PARAMETERS",
-                            style = MtType.labelEyebrow,
-                            color = mt.ink3,
+                            text = if (profiles.isEmpty()) {
+                                "No saved broker profiles yet. The active account from Setup is used."
+                            } else {
+                                "The chosen profile is activated before the bot starts."
+                            },
+                            style = MtType.caption.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                            color = CrimsonPalette.TextMuted,
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+                        if (specs.isNotEmpty()) {
+                            BotGroupLabel("STRATEGY PARAMETERS")
                             specs.forEach { spec ->
                                 val value = paramValues[spec.key] ?: spec.defaultValue
                                 val error = allErrors[spec.key]
@@ -1679,22 +1200,34 @@ private fun BotConfigSheet(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(Color(0xFF101017))
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(CrimsonPalette.Ink3)
+                                                .border(
+                                                    1.dp,
+                                                    CrimsonPalette.Hairline,
+                                                    RoundedCornerShape(10.dp),
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = spec.label,
-                                                    style = MtType.bodyMd.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = mt.ink,
+                                                    style = MtType.caption.copy(
+                                                        fontSize = 10.5.sp,
+                                                        lineHeight = 13.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                    ),
+                                                    color = CrimsonPalette.TextPrimary,
                                                 )
                                                 if (spec.help.isNotBlank()) {
                                                     Text(
                                                         text = spec.help,
-                                                        style = MtType.caption,
-                                                        color = mt.ink3,
+                                                        style = MtType.caption.copy(
+                                                            fontSize = 10.sp,
+                                                            lineHeight = 13.sp,
+                                                        ),
+                                                        color = CrimsonPalette.TextMuted,
                                                     )
                                                 }
                                             }
@@ -1708,8 +1241,8 @@ private fun BotConfigSheet(
                                                     checkedThumbColor = Color.White,
                                                     checkedTrackColor = CrimsonPalette.Crimson,
                                                     uncheckedThumbColor = CrimsonPalette.TextSecondary,
-                                                    uncheckedTrackColor = Color(0xFF232330),
-                                                    uncheckedBorderColor = CrimsonPalette.GlassBorder,
+                                                    uncheckedTrackColor = CrimsonPalette.Ink2,
+                                                    uncheckedBorderColor = CrimsonPalette.Hairline,
                                                 ),
                                             )
                                         }
@@ -1718,187 +1251,152 @@ private fun BotConfigSheet(
                                         Column {
                                             Text(
                                                 text = spec.label,
-                                                style = MtType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                                                color = mt.ink,
+                                                style = MtType.caption.copy(
+                                                    fontSize = 10.5.sp,
+                                                    lineHeight = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                color = if (error != null) {
+                                                    CrimsonPalette.LossRed
+                                                } else {
+                                                    CrimsonPalette.TextMuted
+                                                },
                                             )
-                                            Spacer(modifier = Modifier.height(5.dp))
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .horizontalScroll(rememberScrollState()),
-                                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                            ) {
-                                                spec.options.forEach { option ->
-                                                    BotChoiceChip(
-                                                        label = option.label,
-                                                        selected = value == option.value,
-                                                        accent = accent,
-                                                        onClick = {
-                                                            paramValues[spec.key] = option.value
-                                                        },
-                                                    )
-                                                }
-                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            FilterChipRow(
+                                                options = spec.options.map { ChipOption(it.value, it.label) },
+                                                selected = setOf(value),
+                                                onToggle = { paramValues[spec.key] = it },
+                                            )
                                             if (error != null) {
                                                 Spacer(modifier = Modifier.height(3.dp))
                                                 Text(
                                                     text = error,
-                                                    style = MtType.caption,
+                                                    style = MtType.caption.copy(fontSize = 10.sp, lineHeight = 13.sp),
                                                     color = CrimsonPalette.LossRed,
                                                 )
                                             } else if (spec.help.isNotBlank()) {
                                                 Spacer(modifier = Modifier.height(3.dp))
                                                 Text(
                                                     text = spec.help,
-                                                    style = MtType.caption,
-                                                    color = mt.ink3,
+                                                    style = MtType.caption.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                                                    color = CrimsonPalette.TextMuted,
                                                 )
                                             }
                                         }
                                     }
                                     BotParamKind.NUMBER, BotParamKind.INTEGER -> {
-                                        OutlinedTextField(
+                                        val rangeText = when {
+                                            spec.min != null && spec.max != null ->
+                                                "${trimBotNum(spec.min)} – ${trimBotNum(spec.max)}"
+                                            spec.min != null -> "≥ ${trimBotNum(spec.min)}"
+                                            spec.max != null -> "≤ ${trimBotNum(spec.max)}"
+                                            else -> ""
+                                        }
+                                        val helper = error ?: listOfNotNull(
+                                            spec.help.takeIf { it.isNotBlank() },
+                                            rangeText.takeIf { it.isNotBlank() }?.let { "Range $it" },
+                                        ).joinToString(" · ")
+                                        BotField(
+                                            label = spec.label,
                                             value = value,
                                             onValueChange = { paramValues[spec.key] = it },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            singleLine = true,
+                                            suffix = spec.suffix,
+                                            helper = helper.ifBlank { null },
                                             isError = error != null,
-                                            label = { Text(spec.label) },
-                                            suffix = {
-                                                if (spec.suffix.isNotBlank()) {
-                                                    Text(
-                                                        text = spec.suffix,
-                                                        style = MtType.caption,
-                                                        color = mt.ink3,
-                                                    )
-                                                }
+                                            keyboardType = if (spec.kind == BotParamKind.INTEGER) {
+                                                KeyboardType.Number
+                                            } else {
+                                                KeyboardType.Decimal
                                             },
-                                            supportingText = {
-                                                val rangeText = when {
-                                                    spec.min != null && spec.max != null ->
-                                                        "${trimBotNum(spec.min)} – ${trimBotNum(spec.max)}"
-                                                    spec.min != null -> "≥ ${trimBotNum(spec.min)}"
-                                                    spec.max != null -> "≤ ${trimBotNum(spec.max)}"
-                                                    else -> ""
-                                                }
-                                                val text = error ?: listOfNotNull(
-                                                    spec.help.takeIf { it.isNotBlank() },
-                                                    rangeText.takeIf { it.isNotBlank() }?.let { "Range $it" },
-                                                ).joinToString(" · ")
-                                                Text(text = text, style = MtType.caption)
-                                            },
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = if (spec.kind == BotParamKind.INTEGER) {
-                                                    KeyboardType.Number
-                                                } else {
-                                                    KeyboardType.Decimal
-                                                },
-                                            ),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = fieldColors,
                                         )
                                     }
                                     BotParamKind.TEXT -> {
-                                        OutlinedTextField(
+                                        BotField(
+                                            label = spec.label,
                                             value = value,
                                             onValueChange = { paramValues[spec.key] = it },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            singleLine = true,
+                                            helper = (error ?: spec.help).ifBlank { null },
                                             isError = error != null,
-                                            label = { Text(spec.label) },
-                                            supportingText = {
-                                                Text(
-                                                    text = error ?: spec.help,
-                                                    style = MtType.caption,
-                                                )
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = fieldColors,
                                         )
                                     }
                                 }
                             }
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF101017),
-                            border = BorderStroke(1.dp, mt.divider),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.Top,
+                        } else {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = CrimsonPalette.Ink3,
+                                border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                             ) {
-                                EditCodeIcon(color = mt.ink3, size = 15.dp)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "This custom expert runs with its own MQL5 input defaults. CrimsonDesk compiles it, attaches it to ${symbol.ifBlank { "the chart" }} ${period} and streams its state.",
-                                    style = MtType.bodySm,
-                                    color = mt.ink2,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    EditCodeIcon(color = CrimsonPalette.TextMuted, size = 14.dp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "This custom expert runs with its own MQL5 input defaults. Kurenai compiles it, attaches it to ${symbol.ifBlank { "the chart" }} ${period} and streams its state.",
+                                        style = MtType.bodySm.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                                        color = CrimsonPalette.TextSecondary,
+                                    )
+                                }
+                            }
+                        }
+
+                        val shownError = actionError
+                        if (!shownError.isNullOrBlank()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = CrimsonPalette.LossRed.copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.40f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 13.dp)
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Text(
+                                        text = shownError,
+                                        style = MtType.bodySm.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                                        color = CrimsonPalette.TextPrimary,
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // ---- Error summary ----
-                    val shownError = actionError
-                    if (!shownError.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = CrimsonPalette.LossRed.copy(alpha = 0.10f),
-                            border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.4f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 14.dp)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = shownError,
-                                    style = MtType.bodySm,
-                                    color = mt.onLossContainer,
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
+                    // Sticky save / start bar (48dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(CrimsonPalette.Hairline),
+                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CrimsonPalette.Ink1)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(
+                        OutlineButton(
+                            text = "Save",
                             onClick = { submit(false) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.2.dp, mt.outlineStrong),
-                        ) {
-                            Text("Save", style = MtType.buttonMd, color = mt.ink)
-                        }
-                        Button(
+                            modifier = Modifier.weight(1f),
+                            height = 48.dp,
+                        )
+                        PrimaryButton(
+                            text = "Start bot",
                             onClick = { submit(true) },
-                            modifier = Modifier
-                                .weight(1.2f)
-                                .height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CrimsonPalette.Crimson,
-                                contentColor = Color.White,
-                            ),
-                        ) {
-                            BoltIcon(color = Color.White, size = 16.dp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Start bot", style = MtType.buttonMd, color = Color.White)
-                        }
+                            modifier = Modifier.weight(1.2f),
+                            height = 48.dp,
+                            haptic = true,
+                            leadingIcon = { tint -> BoltIcon(color = tint, size = 15.dp) },
+                        )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
                 }
             }
         }
@@ -1906,31 +1404,94 @@ private fun BotConfigSheet(
 }
 
 @Composable
-private fun BotChoiceChip(
+private fun BotGroupLabel(text: String) {
+    Text(
+        text = text,
+        style = MtType.labelEyebrow.copy(fontSize = 9.sp, lineHeight = 12.sp),
+        color = CrimsonPalette.TextMuted,
+    )
+}
+
+@Composable
+private fun BotField(
     label: String,
-    selected: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    suffix: String = "",
+    helper: String? = null,
+    isError: Boolean = false,
+    mono: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text,
 ) {
-    val mt = MaterialTheme.mtColors
-    Surface(
-        shape = CircleShape,
-        color = if (selected) accent.copy(alpha = 0.22f) else Color(0xFF14141C),
-        border = BorderStroke(
-            1.dp,
-            if (selected) accent.copy(alpha = 0.85f) else mt.glassBorder,
-        ),
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            style = MtType.labelBadge,
-            color = if (selected) Color.White else mt.ink2,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-        )
+    val shape = RoundedCornerShape(10.dp)
+    var focused by remember { mutableStateOf(false) }
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (label.isNotBlank()) {
+            Text(
+                text = label,
+                style = MtType.caption.copy(
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = if (isError) CrimsonPalette.LossRed else CrimsonPalette.TextMuted,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(shape)
+                .background(CrimsonPalette.Ink3)
+                .border(
+                    if (focused) 1.5.dp else 1.dp,
+                    when {
+                        isError -> CrimsonPalette.LossRed
+                        focused -> CrimsonPalette.Crimson
+                        else -> CrimsonPalette.Hairline
+                    },
+                    shape,
+                )
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = (if (mono) {
+                    MtType.numericSm.copy(fontSize = 12.sp, lineHeight = 16.sp)
+                } else {
+                    MtType.bodyMd.copy(fontSize = 12.sp, lineHeight = 16.sp)
+                }).copy(color = CrimsonPalette.TextPrimary),
+                cursorBrush = SolidColor(CrimsonPalette.Crimson),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { focused = it.isFocused },
+            )
+            if (suffix.isNotBlank()) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = suffix,
+                    style = MtType.caption.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                    color = CrimsonPalette.TextMuted,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (!helper.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = helper,
+                style = MtType.caption.copy(fontSize = 10.sp, lineHeight = 13.sp),
+                color = if (isError) CrimsonPalette.LossRed else CrimsonPalette.TextMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

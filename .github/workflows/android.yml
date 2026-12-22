@@ -1,4 +1,4 @@
-name: MT5 Control (Winlator Embedded) APK
+name: Kurenai
 
 on:
   push:
@@ -63,13 +63,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug -PappVersionCode=${{ github.run_number }} -PappVersionName=11.3.${{ github.run_number }} --console=plain --no-daemon --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CrimsonDesk-v11.3.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Kurenai-v11.3.${{ github.run_number }}.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: crimsondesk-apk
-          path: app/build/outputs/apk/debug/CrimsonDesk-v11.3.${{ github.run_number }}.apk
+          name: kurenai-apk
+          path: app/build/outputs/apk/debug/Kurenai-v11.3.${{ github.run_number }}.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -78,6 +78,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v11.3.${{ github.run_number }}
-          name: CrimsonDesk v11.3.${{ github.run_number }}
+          name: Kurenai v11.3.${{ github.run_number }}
           generate_release_notes: true
-          files: app/build/outputs/apk/debug/CrimsonDesk-v11.3.${{ github.run_number }}.apk
+          files: app/build/outputs/apk/debug/Kurenai-v11.3.${{ github.run_number }}.apk

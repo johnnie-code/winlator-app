@@ -26,7 +26,7 @@ import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Default TCP port of the CrimsonDesk Agent API (loopback unless LAN is enabled). */
+/** Default TCP port of the Kurenai Agent API (loopback unless LAN is enabled). */
 const val DEFAULT_PORT = 8766
 
 /**
@@ -253,7 +253,7 @@ object AgentApiServer {
         val baseUrl = st.lanUrl ?: st.localUrl
         val token = st.token
         return buildString {
-            append("You are connected to the CrimsonDesk Agent API at ").append(baseUrl)
+            append("You are connected to the Kurenai Agent API at ").append(baseUrl)
             append(" using Bearer token ").append(token).append(".\n")
             append("You can list bots/experts, upload MQL5 expert source (PUT /v1/experts/{name}), compile it, ")
             append("run Strategy Tester backtests, create/configure bots, start/stop them, inspect live state, ")

@@ -200,7 +200,7 @@ object AppUpdater {
             }
         }
         val summary = prose.firstOrNull()
-            ?: "A new build of MT5 Control (v$version) is ready with the latest fixes and improvements."
+            ?: "A new build of Kurenai (v$version) is ready with the latest fixes and improvements."
         val finalBullets = if (bullets.isNotEmpty()) {
             bullets
         } else {

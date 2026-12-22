@@ -54,26 +54,36 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
+/**
+ * Ink & Vermilion palette.
+ * Matte obsidian, warm paper text, restrained vermilion, amber only for
+ * warnings and jade only for profit / long / online.
+ */
 object CrimsonPalette {
-    val Obsidian = Color(0xFF060609)
-    val GlassSurface = Color(0xCC121218)
-    val GlassSurfaceSolid = Color(0xFF121218)
-    val GlassElevated = Color(0xE616161F)
-    val GlassBorder = Color(0x28FFFFFF)
-    val GlassBorderStrong = Color(0x40EF4444)
-    val Crimson = Color(0xFFE11D48)
-    val CrimsonDeep = Color(0xFFDC2626)
-    val Ember = Color(0xFFF97316)
-    val Emerald = Color(0xFF10B981)
-    val EmeraldContainer = Color(0x1A10B981)
-    val SuccessGreen = Color(0xFF22C55E)
-    val Amber = Color(0xFFFBBF24)
-    val GlassHighlight = Color(0x1FFFFFFF)
-    val LossRed = Color(0xFFEF4444)
-    val LossContainer = Color(0x26EF4444)
-    val TextPrimary = Color(0xFFF9FAFB)
-    val TextSecondary = Color(0xFF9CA3AF)
-    val TextMuted = Color(0xFF6B7280)
+    val Obsidian = Color(0xFF08080A)
+    val Ink1 = Color(0xFF0E0E11)
+    val Ink2 = Color(0xFF141417)
+    val Ink3 = Color(0xFF1B1B20)
+    val GlassSurface = Color(0xFF141417)
+    val GlassSurfaceSolid = Color(0xFF141417)
+    val GlassElevated = Color(0xFF1B1B20)
+    val Hairline = Color(0x14FFFFFF)
+    val GlassBorder = Color(0x14FFFFFF)
+    val GlassBorderStrong = Color(0x26FFFFFF)
+    val Crimson = Color(0xFFE5484D)
+    val CrimsonDeep = Color(0xFFC23A3F)
+    val CrimsonSoft = Color(0xFF2A1416)
+    val Ember = Color(0xFFE8703A)
+    val Emerald = Color(0xFF2FBF71)
+    val EmeraldContainer = Color(0xFF12261C)
+    val SuccessGreen = Color(0xFF2FBF71)
+    val Amber = Color(0xFFF5A524)
+    val GlassHighlight = Color(0x12FFFFFF)
+    val LossRed = Color(0xFFF0565B)
+    val LossContainer = Color(0xFF2A1416)
+    val TextPrimary = Color(0xFFF2EFE9)
+    val TextSecondary = Color(0xFFA8A6A0)
+    val TextMuted = Color(0xFF6E6C67)
 }
 
 @Immutable
@@ -152,69 +162,69 @@ val CrimsonMtColors = MtColors(
     ink = CrimsonPalette.TextPrimary,
     ink2 = CrimsonPalette.TextSecondary,
     ink3 = CrimsonPalette.TextMuted,
-    divider = Color(0x22FFFFFF),
-    outlineStrong = Color(0x38FFFFFF),
-    dialogSurface = Color(0xFF14141C),
+    divider = Color(0x14FFFFFF),
+    outlineStrong = Color(0x26FFFFFF),
+    dialogSurface = Color(0xFF15151A),
     glassSurface = CrimsonPalette.GlassSurface,
     glassBorder = CrimsonPalette.GlassBorder,
-    glassBorderActive = CrimsonPalette.GlassBorderStrong,
-    primaryPressed = Color(0xFFBE123C),
+    glassBorderActive = Color(0x55E5484D),
+    primaryPressed = Color(0xFFC23A3F),
     primaryGraphic = CrimsonPalette.Crimson,
-    onPrimaryMuted = Color(0xFFFFD6DF),
-    primaryPill = Color(0xFF9F1239),
-    primaryFooter = Color(0xFF4C0519),
+    onPrimaryMuted = Color(0xFFF2EFE9),
+    primaryPill = Color(0xFFE5484D),
+    primaryFooter = Color(0xFF2A1416),
     secondaryDeep = CrimsonPalette.Ember,
-    secondaryText = Color(0xFFFB923C),
-    secondaryRailSeparator = Color(0xFFF97316),
-    secondaryContainerBorder = Color(0x55F97316),
-    warning = Color(0xFFF59E0B),
+    secondaryText = Color(0xFFE8703A),
+    secondaryRailSeparator = Color(0xFFE8703A),
+    secondaryContainerBorder = Color(0x44E8703A),
+    warning = Color(0xFFF5A524),
     onWarning = Color(0xFF1F1200),
-    warningContainer = Color(0x26F59E0B),
-    onWarningContainer = Color(0xFFFDE68A),
-    warningContainerBorder = Color(0x4DF59E0B),
+    warningContainer = Color(0x24F5A524),
+    onWarningContainer = Color(0xFFF6C36A),
+    warningContainerBorder = Color(0x40F5A524),
     profit = CrimsonPalette.Emerald,
     onProfit = Color(0xFF032318),
     profitContainer = CrimsonPalette.EmeraldContainer,
-    onProfitContainer = Color(0xFF6EE7B7),
+    onProfitContainer = Color(0xFF7AD9A3),
     loss = CrimsonPalette.LossRed,
     onLoss = Color(0xFFFFFFFF),
     lossContainer = CrimsonPalette.LossContainer,
-    onLossContainer = Color(0xFFFCA5A5),
-    successContainerBorder = Color(0x4410B981),
-    errorContainerBorder = Color(0x55EF4444),
+    onLossContainer = Color(0xFFF08A8E),
+    successContainerBorder = Color(0x402FBF71),
+    errorContainerBorder = Color(0x44F0565B),
     online = CrimsonPalette.Emerald,
     onlineContainer = CrimsonPalette.EmeraldContainer,
-    onOnlineContainer = Color(0xFF34D399),
+    onOnlineContainer = Color(0xFF7AD9A3),
     offline = CrimsonPalette.TextMuted,
-    offlineContainer = Color(0xFF181820),
+    offlineContainer = Color(0xFF141417),
     onOfflineContainer = CrimsonPalette.TextSecondary,
-    staleBadge = Color(0xFF1C1C26),
+    staleBadge = Color(0xFF1B1B20),
     onStaleBadge = CrimsonPalette.TextPrimary,
-    paused = CrimsonPalette.Ember,
-    pausedText = Color(0xFFFB923C),
-    haltSurface = Color(0xFF2B070E),
-    onHaltSurface = Color(0xFFFFE4E6),
-    haltAccent = Color(0xFFFB7185),
-    haltMuted = Color(0xFFFDA4AF),
-    haltTile = Color(0xFF4C0A17),
-    onHaltTile = Color(0xFFFFE4E6),
-    haltOutline = Color(0x66E11D48),
-    haltDecorRing = Color(0x33E11D48),
-    logBackground = Color(0xFF08080D),
-    logText = Color(0xFFF3F4F6),
-    logMuted = Color(0xFF9CA3AF),
-    logGutter = Color(0xFF6B7280),
-    logAccent = Color(0xFFFB923C),
-    logMeta = Color(0xFF34D399),
-    logDivider = Color(0x1FFFFFFF),
-    logOk = Color(0xFF34D399),
-    logOkBackground = Color(0x1F10B981),
-    logError = Color(0xFFFCA5A5),
-    logErrorBackground = Color(0x2AEF4444),
-    logWarning = Color(0xFFFCD34D),
-    disabledContainer = Color(0xFF181820),
+    paused = CrimsonPalette.Amber,
+    pausedText = Color(0xFFF5A524),
+    haltSurface = Color(0xFF221012),
+    onHaltSurface = Color(0xFFF2EFE9),
+    haltAccent = Color(0xFFE5484D),
+    haltMuted = Color(0xFFB8A6A4),
+    haltTile = Color(0xFF2A1416),
+    onHaltTile = Color(0xFFF2EFE9),
+    haltOutline = Color(0x66E5484D),
+    haltDecorRing = Color(0x26E5484D),
+    logBackground = Color(0xFF0B0B0D),
+    logText = Color(0xFFE8E5DF),
+    logMuted = Color(0xFFA8A6A0),
+    logGutter = Color(0xFF6E6C67),
+    logAccent = Color(0xFFE8703A),
+    logMeta = Color(0xFF2FBF71),
+    logDivider = Color(0x14FFFFFF),
+    logOk = Color(0xFF2FBF71),
+    logOkBackground = Color(0x1F2FBF71),
+    logError = Color(0xFFF08A8E),
+    logErrorBackground = Color(0x24F0565B),
+    logWarning = Color(0xFFF5A524),
+    disabledContainer = Color(0xFF1B1B20),
     onDisabled = CrimsonPalette.TextMuted,
-    disabledOutline = Color(0x1FFFFFFF),
+    disabledOutline = Color(0x14FFFFFF),
     warmShadow = Color(0xFF000000),
     dialogShadow = Color(0xFF000000),
 )
@@ -222,177 +232,179 @@ val CrimsonMtColors = MtColors(
 val CrimsonDarkScheme: ColorScheme = darkColorScheme(
     background = CrimsonPalette.Obsidian,
     onBackground = CrimsonPalette.TextPrimary,
-    surface = CrimsonPalette.GlassSurfaceSolid,
+    surface = CrimsonPalette.Ink2,
     onSurface = CrimsonPalette.TextPrimary,
-    surfaceVariant = Color(0xFF1A1A24),
+    surfaceVariant = CrimsonPalette.Ink3,
     onSurfaceVariant = CrimsonPalette.TextSecondary,
-    surfaceContainerLowest = Color(0xFF040407),
-    surfaceContainerLow = Color(0xFF0E0E14),
-    surfaceContainer = Color(0xFF14141C),
-    surfaceContainerHigh = Color(0xFF1B1B26),
-    surfaceContainerHighest = Color(0xFF232330),
+    surfaceContainerLowest = Color(0xFF08080A),
+    surfaceContainerLow = CrimsonPalette.Ink1,
+    surfaceContainer = CrimsonPalette.Ink2,
+    surfaceContainerHigh = CrimsonPalette.Ink3,
+    surfaceContainerHighest = Color(0xFF232329),
     primary = CrimsonPalette.Crimson,
-    onPrimary = Color.White,
-    primaryContainer = Color(0x38E11D48),
-    onPrimaryContainer = Color(0xFFFFD6DF),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = CrimsonPalette.CrimsonSoft,
+    onPrimaryContainer = CrimsonPalette.TextPrimary,
     secondary = CrimsonPalette.Ember,
     onSecondary = Color(0xFF1A0900),
-    secondaryContainer = Color(0x2EF97316),
-    onSecondaryContainer = Color(0xFFFDBA74),
-    tertiary = Color(0xFFF59E0B),
+    secondaryContainer = Color(0x2EE8703A),
+    onSecondaryContainer = Color(0xFFF0B08C),
+    tertiary = CrimsonPalette.Amber,
     onTertiary = Color(0xFF1F1200),
-    tertiaryContainer = Color(0x26F59E0B),
-    onTertiaryContainer = Color(0xFFFDE68A),
+    tertiaryContainer = Color(0x24F5A524),
+    onTertiaryContainer = Color(0xFFF6C36A),
     error = CrimsonPalette.LossRed,
     onError = Color.White,
     errorContainer = CrimsonPalette.LossContainer,
-    onErrorContainer = Color(0xFFFCA5A5),
+    onErrorContainer = Color(0xFFF08A8E),
     outline = CrimsonPalette.GlassBorder,
-    outlineVariant = Color(0x18FFFFFF),
+    outlineVariant = Color(0x12FFFFFF),
     scrim = Color(0xCC000000),
-    inverseSurface = Color(0xFFF9FAFB),
-    inverseOnSurface = Color(0xFF09090E),
+    inverseSurface = Color(0xFFF2EFE9),
+    inverseOnSurface = Color(0xFF08080A),
     inversePrimary = CrimsonPalette.CrimsonDeep,
     surfaceTint = CrimsonPalette.Crimson,
 )
 
+/** Hard-capped app type scale: nothing above 28sp. */
 object MtType {
     val displayXl = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 40.sp,
-        lineHeight = 44.sp,
+        fontSize = 26.sp,
+        lineHeight = 30.sp,
         letterSpacing = (-0.02).em,
         fontFeatureSettings = "tnum, lnum",
     )
     val displayLg = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
+        fontSize = 22.sp,
+        lineHeight = 26.sp,
         letterSpacing = (-0.015).em,
         fontFeatureSettings = "tnum, lnum",
     )
     val headlineLg = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 27.sp,
-        lineHeight = 32.sp,
+        fontSize = 20.sp,
+        lineHeight = 25.sp,
         letterSpacing = (-0.012).em,
     )
     val headlineMd = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 21.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.008).em,
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.01).em,
     )
     val titleLg = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        letterSpacing = (-0.005).em,
     )
     val titleMd = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
     )
     val bodyLg = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    )
-    val bodyMd = TextStyle(
-        fontFamily = InterFontFamily,
-        fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 19.sp,
     )
-    val bodySm = TextStyle(
+    val bodyMd = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 17.sp,
     )
+    val bodySm = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+    )
     val caption = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
         letterSpacing = 0.005.em,
     )
     val labelEyebrow = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 10.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.11.em,
+        fontSize = 9.5.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 0.14.em,
     )
     val labelChip = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 10.sp,
-        lineHeight = 13.sp,
-        letterSpacing = 0.06.em,
+        fontSize = 9.sp,
+        lineHeight = 12.sp,
+        letterSpacing = 0.05.em,
     )
     val labelBadge = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.5.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.05.em,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 0.04.em,
     )
     val buttonLg = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        fontSize = 13.sp,
+        lineHeight = 17.sp,
         letterSpacing = 0.01.em,
     )
     val buttonMd = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 13.5.sp,
-        lineHeight = 18.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
         letterSpacing = 0.01.em,
     )
     val numericXl = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
+        fontSize = 24.sp,
+        lineHeight = 28.sp,
         letterSpacing = (-0.01).em,
         fontFeatureSettings = "tnum",
     )
     val numericLg = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 24.sp,
-        lineHeight = 28.sp,
+        fontSize = 19.sp,
+        lineHeight = 24.sp,
         fontFeatureSettings = "tnum",
     )
     val numericMd = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         fontFeatureSettings = "tnum",
     )
     val numericSm = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
         fontFeatureSettings = "tnum",
     )
     val numericXs = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
         letterSpacing = 0.01.em,
         fontFeatureSettings = "tnum",
     )
@@ -417,10 +429,10 @@ val MtTypography = Typography(
 
 val MtShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
 )
 
 val LocalMtColors = staticCompositionLocalOf { CrimsonMtColors }
@@ -432,69 +444,46 @@ val MaterialTheme.mtColors: MtColors
 
 fun Modifier.crimsonBackdrop(): Modifier = this.drawBehind {
     drawRect(CrimsonPalette.Obsidian)
+    // One restrained vermilion wash, <= 6% alpha, top-right only.
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0x2EE11D48), Color.Transparent),
-            center = Offset(size.width * 0.88f, size.height * 0.08f),
-            radius = size.maxDimension * 0.65f,
-        ),
-        radius = size.maxDimension * 0.65f,
-        center = Offset(size.width * 0.88f, size.height * 0.08f),
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color(0x1FF97316), Color.Transparent),
-            center = Offset(size.width * 0.10f, size.height * 0.42f),
+            colors = listOf(Color(0x0FE5484D), Color.Transparent),
+            center = Offset(size.width * 0.88f, size.height * 0.06f),
             radius = size.maxDimension * 0.55f,
         ),
         radius = size.maxDimension * 0.55f,
-        center = Offset(size.width * 0.10f, size.height * 0.42f),
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color(0x18DC2626), Color.Transparent),
-            center = Offset(size.width * 0.50f, size.height * 0.92f),
-            radius = size.maxDimension * 0.50f,
-        ),
-        radius = size.maxDimension * 0.50f,
-        center = Offset(size.width * 0.50f, size.height * 0.92f),
+        center = Offset(size.width * 0.88f, size.height * 0.06f),
     )
 }
 
-fun Modifier.warmShadow(level: Int, cornerRadius: Dp = 20.dp): Modifier = composed {
+fun Modifier.warmShadow(level: Int, cornerRadius: Dp = 12.dp): Modifier = composed {
     if (level <= 0) return@composed this
     val mt = MaterialTheme.mtColors
     val baseColor = if (level >= 3) mt.dialogShadow else mt.warmShadow
     val baseAlpha = when (level) {
-        1 -> 0.24f
-        2 -> 0.36f
-        else -> 0.52f
+        1 -> 0.16f
+        2 -> 0.24f
+        else -> 0.36f
     }
     val offsetY = when (level) {
-        1 -> 6.dp
-        2 -> 8.dp
-        else -> 14.dp
+        1 -> 3.dp
+        2 -> 5.dp
+        else -> 9.dp
     }
     val spread = when (level) {
-        1 -> 4.dp
-        2 -> 6.dp
-        else -> 10.dp
+        1 -> 2.dp
+        2 -> 4.dp
+        else -> 7.dp
     }
     this.drawBehind {
         val r = cornerRadius.toPx()
         val y = offsetY.toPx()
         val s = spread.toPx()
         drawRoundRect(
-            color = baseColor.copy(alpha = baseAlpha * 0.35f),
-            topLeft = Offset(-s * 0.4f, y * 0.55f),
-            size = Size(size.width + s * 0.8f, size.height + s * 0.6f),
-            cornerRadius = CornerRadius(r + s * 0.4f, r + s * 0.4f),
-        )
-        drawRoundRect(
-            color = baseColor.copy(alpha = baseAlpha * 0.65f),
-            topLeft = Offset(0f, y * 0.35f),
-            size = Size(size.width, size.height + s * 0.25f),
-            cornerRadius = CornerRadius(r, r),
+            color = baseColor.copy(alpha = baseAlpha * 0.45f),
+            topLeft = Offset(-s * 0.3f, y * 0.5f),
+            size = Size(size.width + s * 0.6f, size.height + s * 0.5f),
+            cornerRadius = CornerRadius(r + s * 0.3f, r + s * 0.3f),
         )
     }
 }
@@ -502,34 +491,32 @@ fun Modifier.warmShadow(level: Int, cornerRadius: Dp = 20.dp): Modifier = compos
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 12.dp,
     accentGlow: Boolean = false,
-    backgroundColor: Color = CrimsonPalette.GlassSurface,
+    backgroundColor: Color = CrimsonPalette.Ink2,
     borderBrush: Brush? = null,
-    contentPadding: PaddingValues = PaddingValues(18.dp),
+    contentPadding: PaddingValues = PaddingValues(12.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val resolvedBorder = borderBrush ?: if (accentGlow) {
         Brush.linearGradient(
             colors = listOf(
-                Color(0x66EF4444),
-                Color(0x40F97316),
-                Color(0x22FFFFFF),
+                Color(0x55E5484D),
+                Color(0x26E5484D),
             ),
         )
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color(0x2EFFFFFF),
-                Color(0x12FFFFFF),
+                Color(0x14FFFFFF),
+                Color(0x0CFFFFFF),
             ),
         )
     }
     Surface(
         modifier = modifier
-            .fillMaxWidth()
-            .warmShadow(level = if (accentGlow) 2 else 1, cornerRadius = cornerRadius),
+            .fillMaxWidth(),
         shape = shape,
         color = backgroundColor,
         border = BorderStroke(1.dp, resolvedBorder),

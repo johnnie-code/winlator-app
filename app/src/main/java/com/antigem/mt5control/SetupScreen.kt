@@ -1,17 +1,13 @@
 package com.antigem.mt5control
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,14 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -102,7 +94,6 @@ fun SetupScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val mt = MaterialTheme.mtColors
     val runtime by RuntimeManager.state.collectAsState()
 
     LaunchedEffect(Unit) {
@@ -113,27 +104,27 @@ fun SetupScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Column {
                 Text(
-                    text = "EMBEDDED SETUP",
+                    text = "KURENAI · SETUP",
                     style = MtType.labelEyebrow,
-                    color = mt.secondaryDeep,
+                    color = CrimsonPalette.Crimson,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "Blank phone to EA Online",
-                    style = MtType.headlineLg,
-                    color = mt.ink,
+                    style = MtType.headlineMd,
+                    color = CrimsonPalette.TextPrimary,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "Wine + Box64 run embedded inside MT5 Control and push state over 127.0.0.1:8765. Demo account only.",
+                    text = "Wine + Box64 run embedded inside Kurenai and push state over 127.0.0.1:8765. Demo account only.",
                     style = MtType.bodySm,
-                    color = mt.ink2,
+                    color = CrimsonPalette.TextSecondary,
                 )
             }
         }
@@ -142,15 +133,15 @@ fun SetupScreen(
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = mt.lossContainer,
-                    border = BorderStroke(1.dp, mt.loss.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(10.dp),
+                    color = CrimsonPalette.LossContainer,
+                    border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.35f)),
                 ) {
                     Text(
                         text = runtime.errorMessage ?: "",
                         style = MtType.bodySm,
-                        color = mt.onLossContainer,
-                        modifier = Modifier.padding(14.dp),
+                        color = MaterialTheme.mtColors.onLossContainer,
+                        modifier = Modifier.padding(10.dp),
                     )
                 }
             }
@@ -168,6 +159,11 @@ fun SetupScreen(
                     ready -> "READY"
                     else -> "REQUIRED"
                 },
+                badgeAccent = when {
+                    runtime.initializing -> CrimsonPalette.Amber
+                    ready -> CrimsonPalette.Emerald
+                    else -> null
+                },
             ) {
                 Text(
                     text = if (ready) {
@@ -176,61 +172,49 @@ fun SetupScreen(
                         "Unpack the bundled Wine + Box64 rootfs, create the \"MT5 Desk\" container (800×600, Stability preset), and copy EA/watcher scripts."
                     },
                     style = MtType.bodySm,
-                    color = mt.ink2,
+                    color = CrimsonPalette.TextSecondary,
                 )
                 if (runtime.initializing) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     LinearProgressIndicator(
                         progress = { runtime.initProgress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
+                            .height(4.dp)
                             .clip(CircleShape),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        color = CrimsonPalette.Crimson,
+                        trackColor = CrimsonPalette.Ink3,
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "${runtime.statusMessage ?: "Initializing…"} (${(runtime.initProgress * 100).toInt()}%)",
                         style = MtType.caption,
-                        color = mt.ink3,
+                        color = CrimsonPalette.TextMuted,
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(
+                    PrimaryButton(
+                        text = when {
+                            runtime.initializing -> "Initializing…"
+                            ready -> "Re-verify Runtime"
+                            else -> "Initialize Runtime"
+                        },
                         onClick = { RuntimeManager.initializeRuntime(context) },
                         enabled = !runtime.initializing,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    ) {
-                        Text(
-                            text = when {
-                                runtime.initializing -> "Initializing…"
-                                ready -> "Re-verify Runtime"
-                                else -> "Initialize Runtime"
-                            },
-                            style = MtType.buttonMd,
-                        )
-                    }
-                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        height = 38.dp,
+                        haptic = true,
+                    )
+                    OutlineButton(
+                        text = "Console",
                         onClick = { RuntimeManager.openWinlatorConsole(context) },
-                        modifier = Modifier.height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.4.dp, mt.outlineStrong),
-                    ) {
-                        Text("Console", style = MtType.buttonMd, color = mt.ink)
-                    }
+                        height = 38.dp,
+                    )
                 }
             }
         }
@@ -247,6 +231,11 @@ fun SetupScreen(
                     downloaded -> "READY"
                     else -> "STEP 2"
                 },
+                badgeAccent = when {
+                    runtime.downloadingInstaller -> CrimsonPalette.Amber
+                    downloaded -> CrimsonPalette.Emerald
+                    else -> null
+                },
             ) {
                 Text(
                     text = if (downloaded) {
@@ -255,31 +244,31 @@ fun SetupScreen(
                         "Pick a broker to download mt5setup.exe directly into the container workspace (D:\\mt5setup.exe):"
                     },
                     style = MtType.bodySm,
-                    color = mt.ink2,
+                    color = CrimsonPalette.TextSecondary,
                 )
                 if (runtime.downloadingInstaller) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     LinearProgressIndicator(
                         progress = { runtime.downloadProgress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
+                            .height(4.dp)
                             .clip(CircleShape),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        color = CrimsonPalette.Crimson,
+                        trackColor = CrimsonPalette.Ink3,
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "${runtime.statusMessage ?: "Downloading…"} (${(runtime.downloadProgress * 100).toInt()}%)",
                         style = MtType.caption,
-                        color = mt.ink3,
+                        color = CrimsonPalette.TextMuted,
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         BROKER_INSTALLERS.take(2).forEach { broker ->
                             BrokerDownloadButton(
@@ -298,7 +287,7 @@ fun SetupScreen(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         BROKER_INSTALLERS.drop(2).forEach { broker ->
                             BrokerDownloadButton(
@@ -328,9 +317,9 @@ fun SetupScreen(
                 val apiStatus by AgentApiServer.state.collectAsState()
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 20.dp,
+                    cornerRadius = 12.dp,
                     accentGlow = apiStatus.running,
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(12.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -340,15 +329,15 @@ fun SetupScreen(
                             Text(
                                 text = "AGENT API",
                                 style = MtType.labelEyebrow,
-                                color = mt.secondaryDeep,
+                                color = CrimsonPalette.Crimson,
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Connect any AI or agent",
                                 style = MtType.titleMd,
-                                color = mt.ink,
+                                color = CrimsonPalette.TextPrimary,
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (apiStatus.running) {
                                     "Gateway live on ${apiStatus.localUrl.removePrefix("http://")}"
@@ -356,21 +345,16 @@ fun SetupScreen(
                                     "Token-protected endpoint for building, backtesting and running bots"
                                 },
                                 style = MtType.bodySm,
-                                color = mt.ink2,
+                                color = CrimsonPalette.TextSecondary,
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Button(
+                        PrimaryButton(
+                            text = "Open",
                             onClick = onOpenAgent,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CrimsonPalette.Crimson,
-                                contentColor = Color.White,
-                            ),
-                        ) {
-                            Text("Open", style = MtType.labelBadge, color = Color.White)
-                        }
+                            height = 34.dp,
+                            haptic = true,
+                        )
                     }
                 }
             }
@@ -460,8 +444,10 @@ fun SetupScreen(
                 title = "Launch Embedded MT5 Terminal",
                 done = ui.online || pcRunning,
                 badgeText = if (pcRunning || ui.online) "RUNNING" else "STEP 3",
+                badgeAccent = if (pcRunning || ui.online) CrimsonPalette.Emerald else null,
             ) {
-                Button(
+                PrimaryButton(
+                    text = if (pcRunning) "Continue PC" else "Launch MT5 Terminal",
                     onClick = {
                         if (pcRunning) {
                             if (!RuntimeManager.resumeMt5Terminal(context)) {
@@ -475,63 +461,53 @@ fun SetupScreen(
                         }
                     },
                     enabled = (pcRunning || runtime.runtimeReady) && !runtime.initializing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (pcRunning) CrimsonPalette.Ember else MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Text(if (pcRunning) "Continue PC" else "Launch MT5 Terminal", style = MtType.buttonMd)
-                }
-                Spacer(modifier = Modifier.height(12.dp))
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 38.dp,
+                    haptic = true,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "In MT5: Tools → Options → Expert Advisors → tick Allow WebRequest for listed URL and add:",
                     style = MtType.bodySm,
-                    color = mt.ink2,
+                    color = CrimsonPalette.TextSecondary,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(11.dp),
-                    color = mt.logBackground,
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF0B0B0D),
+                    border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = BRIDGE_URL,
                             style = MtType.numericSm,
-                            color = mt.logAccent,
+                            color = CrimsonPalette.TextPrimary,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("MT5 Bridge URL", BRIDGE_URL))
-                                onShowMessage("Copied $BRIDGE_URL")
-                            },
-                        ) {
-                            CopyIcon(color = mt.logOk, size = 16.dp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy", style = MtType.buttonMd, color = mt.logOk)
-                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        CopyButton(
+                            text = BRIDGE_URL,
+                            label = "Copy",
+                            onCopied = { onShowMessage("Copied $BRIDGE_URL") },
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Then open MetaEditor (F4) → compile D:\\mt5ctl\\MT5Control.mq5 (F7), attach to a chart, tick Allow Algo Trading, and ensure toolbar Algo Trading is green.",
                     style = MtType.bodySm,
-                    color = mt.ink3,
+                    color = CrimsonPalette.TextMuted,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 var webRequestFixMsg by remember { mutableStateOf<String?>(null) }
-                TextButton(
+                OutlineButton(
+                    text = "Auto-Fix MT5 WebRequest Permission",
                     onClick = {
                         val fixed = RuntimeManager.repairMt5WebRequestPermission(context)
                         val msg = when {
@@ -545,19 +521,16 @@ fun SetupScreen(
                         webRequestFixMsg = msg
                         onShowMessage(msg)
                     },
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = "Auto-Fix MT5 WebRequest Permission",
-                        style = MtType.buttonMd,
-                        color = mt.logOk,
-                    )
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 34.dp,
+                    accent = CrimsonPalette.Emerald,
+                )
                 webRequestFixMsg?.let { msg ->
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = msg,
                         style = MtType.bodySm,
-                        color = mt.ink2,
+                        color = CrimsonPalette.TextSecondary,
                     )
                 }
             }
@@ -572,27 +545,28 @@ fun SetupScreen(
                 title = "Live EA connection",
                 done = connected,
                 badgeText = if (connected) "CONNECTED" else "WAITING",
+                badgeAccent = if (connected) CrimsonPalette.Emerald else null,
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (connected) mt.profitContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (connected) CrimsonPalette.EmeraldContainer else CrimsonPalette.Ink3,
                     border = BorderStroke(
-                        1.2.dp,
-                        if (connected) mt.successContainerBorder else mt.divider,
+                        1.dp,
+                        if (connected) Color(0x402FBF71) else CrimsonPalette.Hairline,
                     ),
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(12.dp)
+                                .size(8.dp)
                                 .clip(CircleShape)
-                                .background(if (connected) mt.online else mt.ink3),
+                                .background(if (connected) CrimsonPalette.Emerald else CrimsonPalette.TextMuted),
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (connected) {
@@ -601,9 +575,9 @@ fun SetupScreen(
                                     "Waiting for EA on 127.0.0.1:8765…"
                                 },
                                 style = MtType.bodyMd.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (connected) mt.onProfitContainer else mt.ink,
+                                color = CrimsonPalette.TextPrimary,
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(1.dp))
                             val detail = if (connected && snap != null) {
                                 val eaName = snap.ea.name.ifBlank { "MT5Control" }
                                 val sym = snap.ea.symbol.ifBlank { "—" }
@@ -615,7 +589,7 @@ fun SetupScreen(
                             Text(
                                 text = detail,
                                 style = MtType.bodySm,
-                                color = if (connected) mt.onProfitContainer else mt.ink3,
+                                color = CrimsonPalette.TextSecondary,
                             )
                         }
                     }
@@ -625,27 +599,19 @@ fun SetupScreen(
 
         item {
             val updaterState by AppUpdater.state.collectAsState()
-            OutlinedButton(
+            OutlineButton(
+                text = if (updaterState.checking) "Checking for Updates…" else "Check for App Updates",
                 onClick = {
                     AppUpdater.checkForUpdate(manual = true) { upToDate ->
                         if (upToDate) {
-                            onShowMessage("MT5 Control is up to date (v${com.winlator.BuildConfig.VERSION_NAME})")
+                            onShowMessage("Kurenai is up to date (v${com.winlator.BuildConfig.VERSION_NAME})")
                         }
                     }
                 },
                 enabled = !updaterState.checking,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.2.dp, mt.outlineStrong),
-            ) {
-                Text(
-                    text = if (updaterState.checking) "Checking for Updates…" else "Check for App Updates",
-                    style = MtType.buttonMd,
-                    color = mt.ink,
-                )
-            }
+                modifier = Modifier.fillMaxWidth(),
+                height = 38.dp,
+            )
         }
 
         item { Spacer(modifier = Modifier.height(8.dp)) }
@@ -661,7 +627,69 @@ private fun isSameBrokerAccount(
     loginA.trim().equals(loginB.trim(), ignoreCase = true) &&
     serverA.trim().equals(serverB.trim(), ignoreCase = true)
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StatusChip(
+    text: String,
+    accent: Color?,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(6.dp)
+    val fg = accent ?: CrimsonPalette.TextSecondary
+    val bg = accent?.copy(alpha = 0.12f) ?: CrimsonPalette.Ink3
+    val borderColor = accent?.copy(alpha = 0.45f) ?: CrimsonPalette.Hairline
+    Box(
+        modifier = modifier
+            .height(20.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, borderColor, shape)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MtType.labelChip,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Compact 30dp text action wrapped in a 44dp touch target. */
+@Composable
+private fun CompactTextAction(
+    text: String,
+    color: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    borderColor: Color? = null,
+    container: Color = Color.Transparent,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = modifier.height(44.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .height(30.dp)
+                .clip(shape)
+                .background(container)
+                .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
+                .pressScale(haptic = true, onClick = onClick)
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = MtType.buttonMd.copy(fontSize = 11.sp),
+                color = color,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable
 private fun BrokerAccountsCard(
     saved: BrokerCredentials,
@@ -671,7 +699,6 @@ private fun BrokerAccountsCard(
     onDelete: (BrokerProfile) -> Unit,
     onClear: () -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     val configured = saved.login.isNotBlank() && saved.server.isNotBlank()
 
     var editingId by remember { mutableStateOf<String?>(null) }
@@ -706,86 +733,84 @@ private fun BrokerAccountsCard(
         formError = null
     }
 
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = CrimsonPalette.TextPrimary,
+        unfocusedTextColor = CrimsonPalette.TextPrimary,
+        focusedContainerColor = CrimsonPalette.Ink3,
+        unfocusedContainerColor = CrimsonPalette.Ink3,
+        disabledContainerColor = CrimsonPalette.Ink3,
+        cursorColor = CrimsonPalette.Crimson,
+        focusedBorderColor = CrimsonPalette.Crimson,
+        unfocusedBorderColor = CrimsonPalette.Hairline,
+        focusedLabelColor = CrimsonPalette.Crimson,
+        unfocusedLabelColor = CrimsonPalette.TextSecondary,
+    )
+
     GlassCard(
-        cornerRadius = 20.dp,
+        cornerRadius = 12.dp,
         accentGlow = configured || profiles.isNotEmpty(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "MT5 Accounts",
-                style = MtType.titleMd,
-                color = mt.ink,
-                modifier = Modifier.weight(1f),
-            )
-            Surface(
-                shape = CircleShape,
-                color = if (configured) mt.profitContainer else MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.height(22.dp),
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = when {
-                            configured -> "ACTIVE"
-                            profiles.isNotEmpty() -> "${profiles.size} SAVED"
-                            else -> "NONE"
-                        },
-                        style = MtType.labelChip,
-                        color = if (configured) mt.profit else mt.ink2,
-                    )
-                }
-            }
-        }
+        SectionHeader(
+            title = "MT5 Accounts",
+            eyebrow = "Broker accounts",
+            action = {
+                StatusChip(
+                    text = when {
+                        configured -> "ACTIVE"
+                        profiles.isNotEmpty() -> "${profiles.size} SAVED"
+                        else -> "NONE"
+                    },
+                    accent = if (configured) CrimsonPalette.Emerald else null,
+                )
+            },
+        )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "Save each MT5 login as a named account and switch with one tap. The active account is written to D:\\mt5ctl\\startup.ini so MT5 logs in automatically with Expert Advisors & WebRequest enabled. Demo accounts only.",
             style = MtType.bodySm,
-            color = mt.ink2,
+            color = CrimsonPalette.TextSecondary,
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         // Active account summary
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = if (configured) mt.profitContainer else MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(10.dp),
+            color = if (configured) CrimsonPalette.EmeraldContainer else CrimsonPalette.Ink3,
             border = BorderStroke(
-                if (configured) 1.2.dp else 1.dp,
-                if (configured) mt.successContainerBorder else mt.divider,
+                1.dp,
+                if (configured) Color(0x402FBF71) else CrimsonPalette.Hairline,
             ),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (configured) {
-                    CheckIcon(color = mt.profit, size = 16.dp)
+                    CheckIcon(color = CrimsonPalette.Emerald, size = 14.dp)
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
-                            .background(mt.ink3),
+                            .background(CrimsonPalette.TextMuted),
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (configured) "ACTIVE ACCOUNT" else "NO ACTIVE ACCOUNT",
                         style = MtType.labelEyebrow,
-                        color = if (configured) mt.profit else mt.ink2,
+                        color = if (configured) CrimsonPalette.Emerald else CrimsonPalette.TextSecondary,
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                     Text(
                         text = if (configured) activeLabel else "Select or add an MT5 account below",
                         style = MtType.bodySm.copy(fontWeight = FontWeight.SemiBold),
-                        color = mt.ink,
+                        color = CrimsonPalette.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -794,28 +819,27 @@ private fun BrokerAccountsCard(
                         Text(
                             text = "Login ${saved.login.trim()} · ${saved.server.trim()}",
                             style = MtType.caption,
-                            color = mt.ink2,
+                            color = CrimsonPalette.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
                 if (configured) {
-                    TextButton(
+                    CompactTextAction(
+                        text = "Clear",
+                        color = CrimsonPalette.TextSecondary,
                         onClick = {
                             resetForm()
                             onClear()
                         },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                    ) {
-                        Text("Clear", style = MtType.buttonMd, color = mt.ink2)
-                    }
+                    )
                 }
             }
         }
 
         // Saved accounts list
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -823,36 +847,33 @@ private fun BrokerAccountsCard(
             Text(
                 text = "SAVED ACCOUNTS (${profiles.size})",
                 style = MtType.labelEyebrow,
-                color = mt.secondaryDeep,
+                color = CrimsonPalette.Crimson,
                 modifier = Modifier.weight(1f),
             )
             if (editingId != null) {
-                TextButton(
+                CompactTextAction(
+                    text = "Cancel edit",
+                    color = CrimsonPalette.TextSecondary,
                     onClick = { resetForm() },
-                    modifier = Modifier.height(30.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Text("Cancel edit", style = MtType.buttonMd, color = mt.ink2)
-                }
+                )
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
         if (orderedProfiles.isEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, mt.divider),
+                shape = RoundedCornerShape(10.dp),
+                color = CrimsonPalette.Ink3,
+                border = BorderStroke(1.dp, CrimsonPalette.Hairline),
             ) {
                 Text(
                     text = "No accounts saved yet. Fill in the form below to save your first MT5 account.",
                     style = MtType.bodySm,
-                    color = mt.ink2,
-                    modifier = Modifier.padding(12.dp),
+                    color = CrimsonPalette.TextSecondary,
+                    modifier = Modifier.padding(10.dp),
                 )
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 orderedProfiles.forEach { profile ->
                     BrokerProfileRow(
                         profile = profile,
@@ -874,11 +895,11 @@ private fun BrokerAccountsCard(
         }
 
         // Add / edit form
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = if (editingProfile != null) "EDIT ACCOUNT" else "ADD ACCOUNT",
             style = MtType.labelEyebrow,
-            color = mt.secondaryDeep,
+            color = CrimsonPalette.Crimson,
         )
         if (editingProfile != null) {
             Spacer(modifier = Modifier.height(2.dp))
@@ -887,74 +908,76 @@ private fun BrokerAccountsCard(
                     editingProfile.name.ifBlank { "${editingProfile.login} @ ${editingProfile.server}" }
                 }",
                 style = MtType.caption,
-                color = mt.ink2,
+                color = CrimsonPalette.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Account name (optional)") },
+            label = { Text("Account name (optional)", style = MtType.caption) },
             placeholder = { Text("e.g. Deriv Demo #1", style = MtType.bodySm) },
             singleLine = true,
+            textStyle = MtType.bodyMd.copy(color = CrimsonPalette.TextPrimary),
+            colors = fieldColors,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         OutlinedTextField(
             value = login,
             onValueChange = { login = it },
-            label = { Text("Login") },
+            label = { Text("Login", style = MtType.caption) },
             singleLine = true,
+            textStyle = MtType.bodyMd.copy(color = CrimsonPalette.TextPrimary),
+            colors = fieldColors,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Password") },
+            label = { Text("Password", style = MtType.caption) },
             singleLine = true,
+            textStyle = MtType.bodyMd.copy(color = CrimsonPalette.TextPrimary),
+            colors = fieldColors,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         OutlinedTextField(
             value = server,
             onValueChange = { server = it },
-            label = { Text("Server") },
+            label = { Text("Server", style = MtType.caption) },
             singleLine = true,
+            textStyle = MtType.bodyMd.copy(color = CrimsonPalette.TextPrimary),
+            colors = fieldColors,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
         )
         Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            QUICK_SERVERS.forEach { preset ->
-                FilterChip(
-                    selected = server.equals(preset, ignoreCase = true),
-                    onClick = { server = preset },
-                    label = { Text(preset, style = MtType.caption) },
-                )
-            }
-        }
+        FilterChipRow(
+            options = QUICK_SERVERS.map { ChipOption(it, it) },
+            selected = QUICK_SERVERS.filter { it.equals(server, ignoreCase = true) }.toSet(),
+            onToggle = { server = it },
+        )
         if (formError != null) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = formError ?: "",
                 style = MtType.caption,
-                color = mt.loss,
+                color = CrimsonPalette.LossRed,
             )
         }
-        Spacer(modifier = Modifier.height(10.dp))
-        Button(
+        Spacer(modifier = Modifier.height(8.dp))
+        PrimaryButton(
+            text = if (editingProfile != null) "Save Changes & Switch to Account" else "Save Account & Switch",
             onClick = {
                 val cleanLogin = login.trim()
                 val cleanServer = server.trim()
@@ -965,20 +988,10 @@ private fun BrokerAccountsCard(
                     resetForm()
                 }
             },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-        ) {
-            Text(
-                text = if (editingProfile != null) "Save Changes & Switch to Account" else "Save Account & Switch",
-                style = MtType.buttonMd,
-            )
-        }
+            modifier = Modifier.fillMaxWidth(),
+            height = 38.dp,
+            haptic = true,
+        )
     }
 
     pendingDelete?.let { target ->
@@ -986,14 +999,15 @@ private fun BrokerAccountsCard(
         val targetLabel = target.name.ifBlank { "${target.login} @ ${target.server}" }
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = CrimsonPalette.GlassSurfaceSolid,
+            containerColor = Color(0xFF15151A),
             titleContentColor = CrimsonPalette.TextPrimary,
             textContentColor = CrimsonPalette.TextSecondary,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = {
                 Text(
                     text = "Delete saved account?",
-                    fontWeight = FontWeight.SemiBold,
+                    style = MtType.titleLg.copy(fontSize = 15.sp, lineHeight = 19.sp),
+                    color = CrimsonPalette.TextPrimary,
                 )
             },
             text = {
@@ -1004,27 +1018,28 @@ private fun BrokerAccountsCard(
                             append(" This is the active account, so auto-login will be cleared too.")
                         }
                     },
+                    style = MtType.bodyMd,
+                    color = CrimsonPalette.TextSecondary,
                 )
             },
             confirmButton = {
-                Button(
+                PrimaryButton(
+                    text = "Delete",
                     onClick = {
                         pendingDelete = null
                         if (editingId == target.id) resetForm()
                         onDelete(target)
                     },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CrimsonPalette.LossRed,
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Text("Delete", fontWeight = FontWeight.SemiBold)
-                }
+                    height = 38.dp,
+                )
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel", color = CrimsonPalette.Ember)
+                    Text(
+                        text = "Cancel",
+                        style = MtType.buttonMd,
+                        color = CrimsonPalette.TextSecondary,
+                    )
                 }
             },
         )
@@ -1040,13 +1055,12 @@ private fun BrokerProfileRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(10.dp)
     val displayName = profile.name.ifBlank { "${profile.login} @ ${profile.server}" }
     val borderColor = when {
-        active -> mt.profit
-        editing -> mt.secondaryDeep
-        else -> mt.divider
+        active -> Color(0x662FBF71)
+        editing -> Color(0x88E5484D)
+        else -> CrimsonPalette.Hairline
     }
     Surface(
         modifier = Modifier
@@ -1054,89 +1068,65 @@ private fun BrokerProfileRow(
             .clip(shape)
             .clickable(enabled = !active, onClick = onSwitch),
         shape = shape,
-        color = if (active) mt.profitContainer else MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(if (active) 1.4.dp else 1.dp, borderColor),
+        color = if (active) CrimsonPalette.EmeraldContainer else CrimsonPalette.Ink3,
+        border = BorderStroke(1.dp, borderColor),
     ) {
-        Column(modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = displayName,
-                        style = MtType.bodyMd.copy(fontWeight = FontWeight.SemiBold),
-                        color = mt.ink,
+                        style = MtType.titleMd.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
+                        color = CrimsonPalette.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Login ${profile.login} · ${profile.server}",
-                        style = MtType.caption,
-                        color = mt.ink2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (profile.password.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Password saved",
-                            style = MtType.caption,
-                            color = mt.ink3,
-                            maxLines = 1,
-                        )
+                    if (active) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        StatusChip(text = "ACTIVE", accent = CrimsonPalette.Emerald)
                     }
                 }
-                if (active) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = mt.profit,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CheckIcon(color = mt.onProfit, size = 11.dp)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("ACTIVE", style = MtType.labelChip, color = mt.onProfit)
-                        }
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = "Login ${profile.login} · ${profile.server}" +
+                        if (profile.password.isNotBlank()) " · Password saved" else "",
+                    style = MtType.caption,
+                    color = CrimsonPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = when {
                         active -> "Auto-login active"
                         editing -> "Editing…"
-                        else -> "Tap card to switch"
+                        else -> "Tap to switch"
                     },
                     style = MtType.caption,
                     color = when {
-                        active -> mt.profit
-                        editing -> mt.secondaryDeep
-                        else -> mt.ink3
+                        active -> CrimsonPalette.Emerald
+                        editing -> CrimsonPalette.Crimson
+                        else -> CrimsonPalette.TextMuted
                     },
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
                 )
-                TextButton(
-                    onClick = onEdit,
-                    modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Text("Edit", style = MtType.buttonMd, color = mt.secondaryDeep)
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    TrashIcon(color = mt.ink2, size = 16.dp)
-                }
             }
+            CompactTextAction(
+                text = "Edit",
+                color = CrimsonPalette.Crimson,
+                onClick = onEdit,
+            )
+            IconAction(
+                contentDescription = "Delete $displayName",
+                onClick = onDelete,
+                size = 28.dp,
+                tint = CrimsonPalette.TextSecondary,
+            ) { tint -> TrashIcon(color = tint, size = 15.dp) }
         }
     }
 }
@@ -1172,63 +1162,48 @@ private fun SetupStepCard(
     title: String,
     done: Boolean,
     badgeText: String,
+    badgeAccent: Color?,
     content: @Composable () -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     GlassCard(
-        cornerRadius = 20.dp,
+        cornerRadius = 12.dp,
         accentGlow = done,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(12.dp),
     ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val squareShape = RoundedCornerShape(6.dp)
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(squareShape)
+                    .background(if (done) CrimsonPalette.CrimsonSoft else Color.Transparent)
+                    .border(1.dp, CrimsonPalette.Crimson, squareShape),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (done) mt.profitContainer else MaterialTheme.colorScheme.secondaryContainer,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (done) {
-                        CheckIcon(color = mt.profit, size = 15.dp)
-                    } else {
-                        Text(
-                            text = stepNumber.toString(),
-                            style = MtType.labelBadge,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = title,
-                    style = MtType.titleMd,
-                    color = mt.ink,
-                    modifier = Modifier.weight(1f),
+                    text = stepNumber.toString(),
+                    style = MtType.labelBadge.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                    color = CrimsonPalette.Crimson,
+                    maxLines = 1,
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = if (done) mt.profitContainer else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.height(22.dp),
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MtType.labelChip,
-                            color = if (done) mt.profit else mt.ink2,
-                        )
-                    }
-                }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            content()
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title,
+                style = MtType.titleMd,
+                color = CrimsonPalette.TextPrimary,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            StatusChip(text = badgeText, accent = badgeAccent)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        content()
     }
 }
 
@@ -1239,20 +1214,12 @@ private fun BrokerDownloadButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
-    OutlinedButton(
+    OutlineButton(
+        text = label,
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(44.dp),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.2.dp, mt.outlineStrong),
-        contentPadding = PaddingValues(horizontal = 8.dp),
-    ) {
-        Text(
-            text = label,
-            style = MtType.buttonMd.copy(fontSize = 12.5.sp),
-            color = mt.ink,
-            maxLines = 1,
-        )
-    }
+        modifier = modifier,
+        height = 38.dp,
+        haptic = true,
+    )
 }

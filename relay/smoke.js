@@ -260,6 +260,38 @@ async function main() {
       assert.equal(r.body.phone.connected, false);
     });
 
+    await check('GET / returns landing HTML when Accept includes text/html', async () => {
+      const res = await fetch(`${base}/`, {
+        headers: { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+      });
+      const text = await res.text();
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type') || '', /^text\/html;\s*charset=utf-8/i);
+      assert.match(text, /Kurenai/);
+      assert.match(text, /紅/);
+      assert.match(text, /id="agent"/);
+      assert.doesNotMatch(text, /CrimsonDesk/);
+      assert.ok(!text.includes(RELAY_TOKEN), 'landing HTML must not contain the relay token');
+      assert.ok(!text.includes(BRIDGE_TOKEN), 'landing HTML must not contain the bridge token');
+      assert.ok(!text.includes(AGENT_TOKEN), 'landing HTML must not contain an agent token');
+    });
+
+    await check('GET /home always returns the landing HTML', async () => {
+      const res = await fetch(`${base}/home`, { headers: { accept: 'application/json' } });
+      const text = await res.text();
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type') || '', /^text\/html;\s*charset=utf-8/i);
+      assert.match(text, /Kurenai/);
+      assert.match(text, /id="features"/);
+    });
+
+    await check('GET / with Accept: application/json keeps the JSON index', async () => {
+      const r = await httpJson(`${base}/`, { headers: { accept: 'application/json' } });
+      assert.equal(r.status, 200);
+      assert.equal(r.body.ok, true);
+      assert.equal(typeof r.body.endpoints, 'object');
+    });
+
     await check('GET /v1/* is 503 while the phone is offline', async () => {
       const r = await httpJson(`${base}/v1/health`);
       assert.equal(r.status, 503);

@@ -2,6 +2,7 @@ package com.antigem.mt5control
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -52,9 +51,9 @@ fun VpsCard(
 
     GlassCard(
         modifier = modifier,
-        cornerRadius = 20.dp,
+        cornerRadius = 12.dp,
         accentGlow = status.enabled,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -64,7 +63,7 @@ fun VpsCard(
                 Text(
                     text = "24/7 VPS MODE",
                     style = MtType.labelEyebrow,
-                    color = mt.secondaryDeep,
+                    color = CrimsonPalette.Crimson,
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
@@ -89,7 +88,7 @@ fun VpsCard(
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Keeps CrimsonDesk awake and restores MT5 if the PC session drops while the phone is idle.",
+            text = "Keeps Kurenai awake and restores MT5 if the PC session drops while the phone is idle.",
             style = MtType.bodySm,
             color = mt.ink2,
         )
@@ -103,20 +102,20 @@ fun VpsCard(
             Surface(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF101017),
-                border = BorderStroke(1.dp, mt.divider),
+                color = CrimsonPalette.Ink2,
+                border = BorderStroke(1.dp, CrimsonPalette.Hairline),
             ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Text(
                         text = "UPTIME",
                         style = MtType.labelEyebrow,
-                        color = mt.ink3,
+                        color = CrimsonPalette.TextMuted,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = if (status.startedAt > 0L) fmtElapsed(uptimeMs) else "—",
                         style = MtType.numericSm.copy(fontWeight = FontWeight.Medium),
-                        color = mt.ink,
+                        color = CrimsonPalette.TextPrimary,
                         maxLines = 1,
                     )
                 }
@@ -124,20 +123,20 @@ fun VpsCard(
             Surface(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF101017),
-                border = BorderStroke(1.dp, mt.divider),
+                color = CrimsonPalette.Ink2,
+                border = BorderStroke(1.dp, CrimsonPalette.Hairline),
             ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Text(
                         text = "RESTARTS",
                         style = MtType.labelEyebrow,
-                        color = mt.ink3,
+                        color = CrimsonPalette.TextMuted,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = status.restarts.toString(),
                         style = MtType.numericSm.copy(fontWeight = FontWeight.Medium),
-                        color = if (status.restarts > 0) CrimsonPalette.Amber else mt.ink,
+                        color = if (status.restarts > 0) CrimsonPalette.Amber else CrimsonPalette.TextPrimary,
                         maxLines = 1,
                     )
                 }
@@ -185,7 +184,7 @@ fun VpsCard(
                 else if (status.runtimeRunning) "MT5 PC running — waiting for EA heartbeat"
                 else "EA offline",
                 style = MtType.bodySm,
-                color = if (status.eaOnline) CrimsonPalette.SuccessGreen else mt.ink2,
+                color = if (status.eaOnline) CrimsonPalette.SuccessGreen else CrimsonPalette.TextSecondary,
                 modifier = Modifier.weight(1f),
             )
             if (status.lastHeartbeatAt > 0L) {
@@ -194,7 +193,7 @@ fun VpsCard(
                 Text(
                     text = "HB ${fmtRelative(age)}",
                     style = MtType.numericXs,
-                    color = mt.ink3,
+                    color = CrimsonPalette.TextMuted,
                 )
             }
         }
@@ -239,32 +238,20 @@ fun VpsCard(
                 CheckIcon(color = CrimsonPalette.SuccessGreen, size = 16.dp)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Battery optimization is disabled for CrimsonDesk.",
+                    text = "Battery optimization is disabled for Kurenai.",
                     style = MtType.bodySm,
                     color = mt.ink2,
                     modifier = Modifier.weight(1f),
                 )
             }
         } else {
-            Button(
+            OutlineButton(
+                text = "Allow background activity (battery exemption)",
                 onClick = { VpsManager.requestBatteryExemption(context) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                shape = RoundedCornerShape(13.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CrimsonPalette.Ember.copy(alpha = 0.18f),
-                    contentColor = CrimsonPalette.Ember,
-                ),
-                border = BorderStroke(1.2.dp, CrimsonPalette.Ember.copy(alpha = 0.6f)),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-            ) {
-                Text(
-                    text = "Allow background activity (battery exemption)",
-                    style = MtType.buttonMd,
-                    color = CrimsonPalette.Ember,
-                )
-            }
+                modifier = Modifier.fillMaxWidth(),
+                height = 38.dp,
+                accent = CrimsonPalette.Ember,
+            )
         }
 
         val warning = when {
@@ -307,17 +294,27 @@ private fun VpsStatusPill(
     text: String,
     color: Color,
 ) {
-    Surface(
-        shape = CircleShape,
-        color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+    Row(
+        modifier = Modifier
+            .height(24.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
         Text(
             text = text,
             style = MtType.labelChip,
             color = color,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
         )
     }
 }

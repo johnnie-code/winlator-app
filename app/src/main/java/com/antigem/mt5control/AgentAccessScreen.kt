@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -143,127 +144,140 @@ fun AgentAccessScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .height(52.dp)
+                .background(CrimsonPalette.Ink1)
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = CircleShape,
-                color = Color(0xCC16161F),
-                border = BorderStroke(1.dp, mt.glassBorder),
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack),
+            Box(
+                modifier = Modifier.size(width = 44.dp, height = 44.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    CloseXIcon(color = mt.ink, size = 17.dp)
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(CrimsonPalette.Ink2)
+                        .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(9.dp))
+                        .pressScale(haptic = true, onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CloseXIcon(color = CrimsonPalette.TextPrimary, size = 15.dp)
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "AGENT API",
                     style = MtType.labelEyebrow,
-                    color = mt.secondaryDeep,
+                    color = CrimsonPalette.Crimson,
+                    maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Agent Access",
                     style = MtType.headlineMd,
-                    color = mt.ink,
+                    color = CrimsonPalette.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Surface(
-                shape = CircleShape,
-                color = statusColor.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(statusColor.copy(alpha = 0.12f))
+                    .border(1.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(statusColor),
-                    )
-                    Text(
-                        text = statusLabel,
-                        style = MtType.labelChip,
-                        color = statusColor,
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(statusColor),
+                )
+                Text(
+                    text = statusLabel,
+                    style = MtType.labelChip,
+                    color = statusColor,
+                    maxLines = 1,
+                )
             }
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(CrimsonPalette.Hairline),
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // ---- Status hero ----
+            // ---- Status card ----
             item {
                 GlassCard(
-                    cornerRadius = 22.dp,
+                    cornerRadius = 12.dp,
                     accentGlow = status.running && status.enabled,
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(12.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                    if (status.running) CrimsonPalette.Ember.copy(alpha = 0.16f)
-                                    else Color(0xFF1B1B26),
+                                    if (status.running) CrimsonPalette.CrimsonSoft
+                                    else CrimsonPalette.Ink3,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             AgentIcon(
-                                color = if (status.running) CrimsonPalette.Ember else mt.ink2,
-                                size = 22.dp,
+                                color = if (status.running) CrimsonPalette.Crimson else CrimsonPalette.TextSecondary,
+                                size = 16.dp,
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(9.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "CrimsonDesk Agent API",
+                                text = "Kurenai Agent API",
                                 style = MtType.titleMd,
-                                color = mt.ink,
+                                color = CrimsonPalette.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Token-protected JSON API for external AI agents on port ${status.port}.",
                                 style = MtType.bodySm,
-                                color = mt.ink2,
+                                color = CrimsonPalette.TextSecondary,
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     AgentUrlRow(
                         label = "LOCAL URL",
                         url = status.localUrl,
-                        onCopy = { copyText("local URL", status.localUrl) },
+                        onShowMessage = onShowMessage,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     val lanUrl = status.lanUrl
                     if (status.lanEnabled && lanUrl != null) {
                         AgentUrlRow(
                             label = "LAN URL",
                             url = lanUrl,
                             accent = CrimsonPalette.Amber,
-                            onCopy = { copyText("LAN URL", lanUrl) },
+                            onShowMessage = onShowMessage,
                         )
                     } else if (status.lanEnabled) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(11.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = CrimsonPalette.Amber.copy(alpha = 0.10f),
                             border = BorderStroke(1.dp, CrimsonPalette.Amber.copy(alpha = 0.35f)),
                         ) {
@@ -277,88 +291,57 @@ fun AgentAccessScreen(
                     } else {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(11.dp),
-                            color = Color(0xFF101017),
-                            border = BorderStroke(1.dp, mt.divider),
+                            shape = RoundedCornerShape(10.dp),
+                            color = CrimsonPalette.Ink3,
+                            border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                LockIcon(color = mt.ink3, size = 13.dp)
+                                LockIcon(color = CrimsonPalette.TextMuted, size = 13.dp)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Loopback only — external devices cannot connect.",
                                     style = MtType.caption,
-                                    color = mt.ink2,
+                                    color = CrimsonPalette.TextSecondary,
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
+                        MetricTile(
+                            label = "Requests served",
+                            value = fmtInt(status.requestsServed),
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(11.dp),
-                            color = Color(0xFF101017),
-                            border = BorderStroke(1.dp, mt.divider),
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                Text(
-                                    text = "REQUESTS SERVED",
-                                    style = MtType.labelEyebrow,
-                                    color = mt.ink3,
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = fmtInt(status.requestsServed),
-                                    style = MtType.numericSm.copy(fontWeight = FontWeight.Medium),
-                                    color = mt.ink,
-                                )
-                            }
-                        }
-                        Surface(
+                        )
+                        MetricTile(
+                            label = "Last request",
+                            value = if (status.lastRequestAt > 0L) {
+                                fmtRelative((System.currentTimeMillis() - status.lastRequestAt).coerceAtLeast(0L))
+                            } else {
+                                "—"
+                            },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(11.dp),
-                            color = Color(0xFF101017),
-                            border = BorderStroke(1.dp, mt.divider),
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                Text(
-                                    text = "LAST REQUEST",
-                                    style = MtType.labelEyebrow,
-                                    color = mt.ink3,
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (status.lastRequestAt > 0L) {
-                                        fmtRelative((System.currentTimeMillis() - status.lastRequestAt).coerceAtLeast(0L))
-                                    } else {
-                                        "—"
-                                    },
-                                    style = MtType.numericSm.copy(fontWeight = FontWeight.Medium),
-                                    color = mt.ink,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
+                        )
                     }
 
                     val error = status.error
                     if (!error.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = CrimsonPalette.LossRed.copy(alpha = 0.10f),
                             border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.4f)),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 AlertTriangleIcon(color = CrimsonPalette.LossRed, size = 15.dp)
@@ -401,13 +384,13 @@ fun AgentAccessScreen(
             // ---- Controls ----
             item {
                 GlassCard(
-                    cornerRadius = 20.dp,
-                    contentPadding = PaddingValues(16.dp),
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(12.dp),
                 ) {
                     Text(
                         text = "ACCESS CONTROLS",
                         style = MtType.labelEyebrow,
-                        color = mt.secondaryDeep,
+                        color = CrimsonPalette.Crimson,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     AgentToggleRow(
@@ -434,15 +417,15 @@ fun AgentAccessScreen(
                             )
                         },
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = CrimsonPalette.Amber.copy(alpha = 0.10f),
                         border = BorderStroke(1.dp, CrimsonPalette.Amber.copy(alpha = 0.35f)),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
                             AlertTriangleIcon(color = CrimsonPalette.Amber, size = 15.dp)
@@ -462,8 +445,8 @@ fun AgentAccessScreen(
             // ---- Token ----
             item {
                 GlassCard(
-                    cornerRadius = 20.dp,
-                    contentPadding = PaddingValues(16.dp),
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(12.dp),
                 ) {
                     val builtInToken = BuildConfig.AGENT_TOKEN.trim().let { baked ->
                         baked.isNotEmpty() && status.token == baked
@@ -475,32 +458,32 @@ fun AgentAccessScreen(
                         Text(
                             text = "BEARER TOKEN",
                             style = MtType.labelEyebrow,
-                            color = mt.secondaryDeep,
+                            color = CrimsonPalette.Crimson,
                             modifier = Modifier.weight(1f),
                         )
                         if (builtInToken) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = CrimsonPalette.SuccessGreen.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, CrimsonPalette.SuccessGreen.copy(alpha = 0.4f)),
+                                shape = RoundedCornerShape(4.dp),
+                                color = CrimsonPalette.EmeraldContainer,
+                                border = BorderStroke(1.dp, Color(0x402FBF71)),
                             ) {
                                 Text(
                                     text = "BUILT-IN",
-                                    style = MtType.labelEyebrow,
-                                    color = CrimsonPalette.SuccessGreen,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    style = MtType.labelChip,
+                                    color = CrimsonPalette.Emerald,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                                 )
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                         }
-                        ShieldIcon(color = mt.ink3, size = 15.dp)
+                        ShieldIcon(color = CrimsonPalette.TextMuted, size = 14.dp)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = mt.logBackground,
-                        border = BorderStroke(1.dp, mt.divider),
+                        border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                     ) {
                         Text(
                             text = if (status.token.isEmpty()) "—" else if (showToken) status.token else maskAgentToken(status.token),
@@ -508,7 +491,7 @@ fun AgentAccessScreen(
                             color = mt.logAccent,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -516,50 +499,29 @@ fun AgentAccessScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(
+                        OutlineButton(
+                            text = if (showToken) "Hide" else "Show",
                             onClick = { showToken = !showToken },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, mt.outlineStrong),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
-                            Text(
-                                text = if (showToken) "Hide" else "Show",
-                                style = MtType.buttonMd,
-                                color = mt.ink,
-                            )
-                        }
-                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp,
+                        )
+                        OutlineButton(
+                            text = "Copy",
                             onClick = { copyText("API token", status.token) },
                             enabled = status.token.isNotEmpty(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, mt.outlineStrong),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
-                            CopyIcon(color = mt.logOk, size = 14.dp)
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("Copy", style = MtType.buttonMd, color = mt.logOk)
-                        }
-                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp,
+                            accent = CrimsonPalette.Emerald,
+                            leadingIcon = { CopyIcon(color = it, size = 13.dp) },
+                        )
+                        OutlineButton(
+                            text = "Rotate",
                             onClick = { showRotateConfirm = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, CrimsonPalette.LossRed.copy(alpha = 0.5f)),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
-                            Text(
-                                text = "Rotate",
-                                style = MtType.buttonMd,
-                                color = CrimsonPalette.LossRed,
-                            )
-                        }
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp,
+                            accent = CrimsonPalette.LossRed,
+                            container = CrimsonPalette.LossContainer,
+                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -567,7 +529,7 @@ fun AgentAccessScreen(
                             "Every /v1 route except GET /v1/health requires the token." +
                             if (builtInToken) " This device ships with the built-in token from the build — use Copy or rotate it if it leaks." else "",
                         style = MtType.caption,
-                        color = mt.ink3,
+                        color = CrimsonPalette.TextMuted,
                     )
                 }
             }
@@ -575,8 +537,8 @@ fun AgentAccessScreen(
             // ---- Agent prompt ----
             item {
                 GlassCard(
-                    cornerRadius = 20.dp,
-                    contentPadding = PaddingValues(16.dp),
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(12.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -586,54 +548,47 @@ fun AgentAccessScreen(
                             Text(
                                 text = "AGENT PROMPT",
                                 style = MtType.labelEyebrow,
-                                color = mt.secondaryDeep,
+                                color = CrimsonPalette.Crimson,
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Paste into your AI agent to connect it",
                                 style = MtType.titleMd,
-                                color = mt.ink,
+                                color = CrimsonPalette.TextPrimary,
                             )
                         }
-                        Button(
+                        Spacer(modifier = Modifier.width(8.dp))
+                        PrimaryButton(
+                            text = "Copy prompt",
                             onClick = { copyText("agent prompt", prompt) },
-                            modifier = Modifier.height(36.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CrimsonPalette.Crimson,
-                                contentColor = Color.White,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) {
-                            CopyIcon(color = Color.White, size = 14.dp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy prompt", style = MtType.buttonMd, color = Color.White, maxLines = 1)
-                        }
+                            height = 34.dp,
+                            leadingIcon = { CopyIcon(color = it, size = 13.dp) },
+                        )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 230.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = mt.logBackground,
-                        border = BorderStroke(1.dp, mt.divider),
+                        border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                     ) {
                         Text(
                             text = prompt,
-                            style = MtType.numericXs.copy(lineHeight = 17.sp),
+                            style = MtType.numericXs.copy(lineHeight = 16.sp),
                             color = mt.logText,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
-                                .padding(12.dp),
+                                .padding(10.dp),
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Includes the base URL and token for this device. Start a new agent chat with it, then ask the agent to call GET /v1/status.",
                         style = MtType.caption,
-                        color = mt.ink3,
+                        color = CrimsonPalette.TextMuted,
                     )
                 }
             }
@@ -641,24 +596,24 @@ fun AgentAccessScreen(
             // ---- Endpoint quick reference ----
             item {
                 GlassCard(
-                    cornerRadius = 20.dp,
-                    contentPadding = PaddingValues(16.dp),
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(12.dp),
                 ) {
                     Text(
                         text = "ENDPOINT QUICK REFERENCE",
                         style = MtType.labelEyebrow,
-                        color = mt.secondaryDeep,
+                        color = CrimsonPalette.Crimson,
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "All responses are JSON with snake_case keys.",
                         style = MtType.bodySm,
-                        color = mt.ink2,
+                        color = CrimsonPalette.TextSecondary,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AGENT_ENDPOINTS.forEach { ep ->
-                            AgentEndpointRow(ep)
+                            AgentEndpointRow(ep, onShowMessage)
                         }
                     }
                 }
@@ -668,50 +623,50 @@ fun AgentAccessScreen(
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color(0xAA121218),
-                    border = BorderStroke(1.dp, mt.glassBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    color = CrimsonPalette.Ink2,
+                    border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(12.dp)) {
                         Text(
                             text = "DOCUMENTATION",
                             style = MtType.labelEyebrow,
-                            color = mt.secondaryDeep,
+                            color = CrimsonPalette.Crimson,
                         )
-                        Spacer(modifier = Modifier.height(5.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "The full guide and examples live in docs/AGENT_API.md in the repository. " +
                                 "The live OpenAPI 3.1 schema is served at /v1/openapi.json and the markdown guide at /v1/guide.",
                             style = MtType.bodySm,
-                            color = mt.ink2,
+                            color = CrimsonPalette.TextSecondary,
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = mt.logBackground,
-                                border = BorderStroke(1.dp, mt.divider),
+                                border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                             ) {
                                 Text(
                                     text = "docs/AGENT_API.md",
                                     style = MtType.numericXs,
                                     color = mt.logAccent,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 )
                             }
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = mt.logBackground,
-                                border = BorderStroke(1.dp, mt.divider),
+                                border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                             ) {
                                 Text(
                                     text = "${status.localUrl}/v1/openapi.json",
                                     style = MtType.numericXs,
                                     color = mt.logOk,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 )
                             }
                         }
@@ -719,25 +674,30 @@ fun AgentAccessScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
 
     if (showRotateConfirm) {
         AlertDialog(
             onDismissRequest = { showRotateConfirm = false },
-            containerColor = CrimsonPalette.GlassSurfaceSolid,
+            containerColor = mt.dialogSurface,
             titleContentColor = CrimsonPalette.TextPrimary,
             textContentColor = CrimsonPalette.TextSecondary,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = {
                 Text(
                     text = "Rotate API token?",
-                    fontWeight = FontWeight.SemiBold,
+                    style = MtType.titleLg.copy(fontSize = 15.sp),
+                    color = CrimsonPalette.TextPrimary,
                 )
             },
             text = {
-                Text("A new token is generated immediately. Any agent still using the old token will be rejected until you paste the new prompt.")
+                Text(
+                    text = "A new token is generated immediately. Any agent still using the old token will be rejected until you paste the new prompt.",
+                    style = MtType.bodyMd,
+                    color = CrimsonPalette.TextSecondary,
+                )
             },
             confirmButton = {
                 Button(
@@ -747,18 +707,20 @@ fun AgentAccessScreen(
                         showToken = true
                         onShowMessage("Token rotated — copy the new token")
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.height(38.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = CrimsonPalette.LossRed,
                         contentColor = Color.White,
                     ),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
-                    Text("Rotate token", fontWeight = FontWeight.SemiBold)
+                    Text("Rotate token", style = MtType.buttonMd, color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showRotateConfirm = false }) {
-                    Text("Cancel", color = CrimsonPalette.Ember)
+                    Text("Cancel", style = MtType.buttonMd, color = CrimsonPalette.TextSecondary)
                 }
             },
         )
@@ -784,8 +746,8 @@ private fun KronosConfigCard(
     val statusLabel = if (tokenPresent) "TOKEN SET" else "NO TOKEN"
 
     GlassCard(
-        cornerRadius = 20.dp,
-        contentPadding = PaddingValues(16.dp),
+        cornerRadius = 12.dp,
+        contentPadding = PaddingValues(12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -793,69 +755,70 @@ private fun KronosConfigCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "KRONOS AI FORECAST (RENDER)",
+                    text = "KRONOS AI FORECAST",
                     style = MtType.labelEyebrow,
-                    color = mt.secondaryDeep,
+                    color = CrimsonPalette.Crimson,
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Kronos forecast service",
                     style = MtType.titleMd,
-                    color = mt.ink,
+                    color = CrimsonPalette.TextPrimary,
                 )
             }
-            Surface(
-                shape = CircleShape,
-                color = statusColor.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+            Row(
+                modifier = Modifier
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(statusColor.copy(alpha = 0.12f))
+                    .border(1.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(statusColor),
-                    )
-                    Text(
-                        text = statusLabel,
-                        style = MtType.labelChip,
-                        color = statusColor,
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(statusColor),
+                )
+                Text(
+                    text = statusLabel,
+                    style = MtType.labelChip,
+                    color = statusColor,
+                    maxLines = 1,
+                )
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "Optional AI price forecast overlay on the Charts tab and Kronos bias filter for the MT5 EA.",
             style = MtType.bodySm,
-            color = mt.ink2,
+            color = CrimsonPalette.TextSecondary,
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         AgentUrlRow(
             label = "KRONOS URL",
             url = url,
-            onCopy = { copyText("Kronos URL", url) },
+            onShowMessage = onShowMessage,
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = if (tokenPresent) "API token: configured (hidden)" else "API token: not configured",
             style = MtType.caption,
             color = if (tokenPresent) CrimsonPalette.SuccessGreen else CrimsonPalette.Amber,
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OutlinedButton(
+            OutlineButton(
+                text = if (testing) "Checking…" else "Check health",
                 onClick = {
-                    if (testing) return@OutlinedButton
+                    if (testing) return@OutlineButton
                     testing = true
                     testResult = null
                     testOk = null
@@ -886,16 +849,12 @@ private fun KronosConfigCard(
                     }
                 },
                 enabled = !testing,
-            ) {
-                Text(
-                    text = if (testing) "Checking…" else "Check health",
-                    style = MtType.labelChip,
-                )
-            }
+                height = 34.dp,
+            )
             Text(
                 text = if (tokenPresent) "Token provided by build/render env" else "Set CRIMSON_KRONOS_TOKEN and rebuild",
                 style = MtType.caption,
-                color = mt.ink3,
+                color = CrimsonPalette.TextMuted,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -947,8 +906,8 @@ private fun PublicRelayCard(
     }
 
     GlassCard(
-        cornerRadius = 20.dp,
-        contentPadding = PaddingValues(16.dp),
+        cornerRadius = 12.dp,
+        contentPadding = PaddingValues(12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -958,7 +917,7 @@ private fun PublicRelayCard(
                 Text(
                     text = "PUBLIC RELAY (RENDER)",
                     style = MtType.labelEyebrow,
-                    color = mt.secondaryDeep,
+                    color = CrimsonPalette.Crimson,
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
@@ -967,28 +926,27 @@ private fun PublicRelayCard(
                     color = mt.ink,
                 )
             }
-            Surface(
-                shape = CircleShape,
-                color = statusColor.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+            Row(
+                modifier = Modifier
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(statusColor.copy(alpha = 0.12f))
+                    .border(1.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(statusColor),
-                    )
-                    Text(
-                        text = statusLabel,
-                        style = MtType.labelChip,
-                        color = statusColor,
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(statusColor),
+                )
+                Text(
+                    text = statusLabel,
+                    style = MtType.labelChip,
+                    color = statusColor,
+                )
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -1002,21 +960,21 @@ private fun PublicRelayCard(
         AgentUrlRow(
             label = "PUBLIC URL",
             url = relayUrl,
-            onCopy = { copyText("public URL", relayUrl) },
+            onShowMessage = onShowMessage,
         )
         Spacer(modifier = Modifier.height(8.dp))
         AgentUrlRow(
             label = "AGENT API BASE (/v1)",
             url = agentBase,
             accent = CrimsonPalette.SuccessGreen,
-            onCopy = { copyText("agent API base", agentBase) },
+            onShowMessage = onShowMessage,
         )
         Spacer(modifier = Modifier.height(8.dp))
         AgentUrlRow(
             label = "MT5 EA BASE (/mt5)",
             url = eaBase,
             accent = CrimsonPalette.Amber,
-            onCopy = { copyText("MT5 EA base", eaBase) },
+            onShowMessage = onShowMessage,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -1085,7 +1043,7 @@ private fun PublicRelayCard(
             Text(
                 text = "RELAY SETTINGS",
                 style = MtType.labelEyebrow,
-                color = mt.secondaryDeep,
+                color = CrimsonPalette.Crimson,
                 modifier = Modifier.weight(1f),
             )
             TextButton(
@@ -1102,12 +1060,12 @@ private fun PublicRelayCard(
         Spacer(modifier = Modifier.height(4.dp))
         val visual = if (revealSecrets) VisualTransformation.None else PasswordVisualTransformation()
         val fieldColors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = CrimsonPalette.Ember,
-            unfocusedBorderColor = CrimsonPalette.GlassBorder,
-            focusedTextColor = mt.ink,
-            unfocusedTextColor = mt.ink,
-            focusedLabelColor = CrimsonPalette.Ember,
-            unfocusedLabelColor = mt.ink3,
+            focusedBorderColor = CrimsonPalette.Crimson,
+            unfocusedBorderColor = CrimsonPalette.Hairline,
+            focusedTextColor = CrimsonPalette.TextPrimary,
+            unfocusedTextColor = CrimsonPalette.TextPrimary,
+            focusedLabelColor = CrimsonPalette.Crimson,
+            unfocusedLabelColor = CrimsonPalette.TextSecondary,
         )
         OutlinedTextField(
             value = urlInput,
@@ -1143,7 +1101,8 @@ private fun PublicRelayCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
+            PrimaryButton(
+                text = "Save",
                 onClick = {
                     RelayConfig.setRelayUrl(context, urlInput)
                     RelayConfig.setRelayToken(context, relayTokenInput)
@@ -1154,19 +1113,11 @@ private fun PublicRelayCard(
                     RelayClient.restart(context)
                     onShowMessage("Relay settings saved")
                 },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CrimsonPalette.Crimson,
-                    contentColor = Color.White,
-                ),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-            ) {
-                Text("Save", style = MtType.buttonMd, color = Color.White)
-            }
-            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                height = 40.dp,
+            )
+            OutlineButton(
+                text = if (testing) "Testing…" else "Test",
                 onClick = {
                     if (!testing) {
                         testing = true
@@ -1180,19 +1131,9 @@ private fun PublicRelayCard(
                     }
                 },
                 enabled = !testing,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, mt.outlineStrong),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-            ) {
-                Text(
-                    text = if (testing) "Testing…" else "Test",
-                    style = MtType.buttonMd,
-                    color = mt.ink,
-                )
-            }
+                modifier = Modifier.weight(1f),
+                height = 40.dp,
+            )
         }
 
         val result = testResult
@@ -1201,13 +1142,13 @@ private fun PublicRelayCard(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF101017),
-                border = BorderStroke(1.dp, mt.divider),
+                color = CrimsonPalette.Ink2,
+                border = BorderStroke(1.dp, CrimsonPalette.Hairline),
             ) {
                 Text(
                     text = result,
                     style = MtType.caption,
-                    color = mt.ink2,
+                    color = CrimsonPalette.TextSecondary,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
@@ -1279,7 +1220,7 @@ private fun AgentUrlRow(
     label: String,
     url: String,
     accent: Color = CrimsonPalette.Ember,
-    onCopy: () -> Unit,
+    onShowMessage: (String) -> Unit,
 ) {
     val mt = MaterialTheme.mtColors
     Surface(
@@ -1309,14 +1250,10 @@ private fun AgentUrlRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(
-                onClick = onCopy,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                CopyIcon(color = mt.logOk, size = 14.dp)
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("Copy", style = MtType.labelBadge, color = mt.logOk)
-            }
+            CopyButton(
+                text = url,
+                onCopied = { onShowMessage("Copied $label") },
+            )
         }
     }
 }
@@ -1362,7 +1299,7 @@ private fun AgentToggleRow(
 }
 
 @Composable
-private fun AgentEndpointRow(endpoint: AgentEndpoint) {
+private fun AgentEndpointRow(endpoint: AgentEndpoint, onShowMessage: (String) -> Unit) {
     val mt = MaterialTheme.mtColors
     val methodColor = when (endpoint.method) {
         "GET" -> CrimsonPalette.SuccessGreen
@@ -1404,5 +1341,10 @@ private fun AgentEndpointRow(endpoint: AgentEndpoint) {
                 color = mt.ink3,
             )
         }
+        Spacer(modifier = Modifier.width(10.dp))
+        CopyButton(
+            text = endpoint.path,
+            onCopied = { onShowMessage("Copied ${endpoint.path}") },
+        )
     }
 }

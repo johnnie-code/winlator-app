@@ -13,6 +13,8 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const SERVICE = 'crimsondesk-relay';
@@ -29,6 +31,8 @@ const MAX_MISSED_PONGS = 2;
 
 const TUNNEL_PATH = '/tunnel';
 const CLOSE_REPLACED = 4000;
+const LANDING_FILE = path.join(__dirname, 'landing.html');
+let landingCache = null;
 
 const PORT = Number(process.env.PORT) || 8080;
 const RELAY_TOKEN = process.env.RELAY_TOKEN || '';
@@ -115,6 +119,28 @@ function sendJson(res, status, payload) {
     'cache-control': 'no-store',
   });
   res.end(body);
+}
+
+function sendHtml(req, res) {
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
+  let body;
+  try {
+    if (landingCache === null) landingCache = fs.readFileSync(LANDING_FILE, 'utf8');
+    body = landingCache;
+  } catch {
+    sendJson(res, 500, { ok: false, error: 'landing_unavailable' });
+    return;
+  }
+  res.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(req.method === 'HEAD' ? undefined : body);
 }
 
 function logRequest(method, pathname, status, startedHr) {
@@ -484,7 +510,18 @@ async function route(req, res) {
   }
 
   if (pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const accept = req.headers.accept;
+    const acceptHeader = Array.isArray(accept) ? accept.join(',') : String(accept || '');
+    if (acceptHeader.toLowerCase().includes('text/html')) {
+      sendHtml(req, res);
+      return;
+    }
     handleIndex(req, res);
+    return;
+  }
+
+  if (pathname === '/home' && (req.method === 'GET' || req.method === 'HEAD')) {
+    sendHtml(req, res);
     return;
   }
 

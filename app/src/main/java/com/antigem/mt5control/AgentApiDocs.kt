@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Documentation builders for the CrimsonDesk Agent API (port 8766).
+ * Documentation builders for the Kurenai Agent API (port 8766).
  *
  * All response keys use snake_case. Request bodies accept the documented
  * camelCase spellings as well as their snake_case equivalents.
@@ -24,11 +24,11 @@ object AgentApiDocs {
         doc.put("openapi", "3.1.0")
 
         val info = JSONObject()
-        info.put("title", "CrimsonDesk Agent API")
+        info.put("title", "Kurenai Agent API")
         info.put("version", API_VERSION)
         info.put(
             "description",
-            "Token-protected HTTP API for inspecting CrimsonDesk, uploading and compiling MQL5 experts, " +
+            "Token-protected HTTP API for inspecting Kurenai, uploading and compiling MQL5 experts, " +
                 "running Strategy Tester backtests, configuring and starting/stopping bots, switching broker " +
                 "accounts, reading live EA state, and polling events/notifications. " +
                 "Public base (Render relay): https://crimsondesk-relay.onrender.com/v1. " +
@@ -1598,12 +1598,12 @@ object AgentApiDocs {
         val d = "${'$'}"
         val publicBase = RelayConfig.DEFAULT_RELAY_URL
         return """
-# CrimsonDesk Agent API — quick guide
+# Kurenai Agent API — quick guide
 
 Public base (Render relay): `$publicBase/v1`
 On-device / LAN fallback: `$baseUrl` (direct to the phone, no relay)
 
-Auth: send `Authorization: Bearer <token>` (or `X-API-Key: <token>`) on every `/v1/*` request except `GET /v1/health`. Find the token in CrimsonDesk → Agent API. The relay forwards credentials to the phone and does not validate them itself. JSON keys are snake_case. Rate limit: 600 requests / 60 s.
+Auth: send `Authorization: Bearer <token>` (or `X-API-Key: <token>`) on every `/v1/*` request except `GET /v1/health`. Find the token in Kurenai → Agent API. The relay forwards credentials to the phone and does not validate them itself. JSON keys are snake_case. Rate limit: 600 requests / 60 s.
 
 ## First calls
 ```bash

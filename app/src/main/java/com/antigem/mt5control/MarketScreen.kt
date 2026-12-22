@@ -4,9 +4,11 @@ import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,21 +23,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -62,10 +59,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.delay
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.Random
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -77,6 +76,33 @@ private enum class MarketSubTab(val label: String) {
     HISTORY("History"),
 }
 
+private enum class MarketCategory(val label: String) {
+    FOREX("Forex"),
+    METALS("Metals"),
+    CRYPTO("Crypto"),
+    INDICES("Indices"),
+    ENERGIES("Energies"),
+    OTHER("Other"),
+}
+
+private fun categoryOf(symbol: String): MarketCategory {
+    val s = symbol.uppercase(Locale.US)
+    return when {
+        s.startsWith("XAU") || s.startsWith("XAG") ||
+            s.contains("GOLD") || s.contains("SILVER") -> MarketCategory.METALS
+        s.contains("BTC") || s.contains("ETH") || s.contains("XRP") ||
+            s.contains("SOL") || s.contains("DOGE") || s.contains("LTC") ||
+            s.contains("ADA") -> MarketCategory.CRYPTO
+        s.contains("US30") || s.contains("US100") || s.contains("NAS") ||
+            s.contains("SPX") || s.contains("GER") || s.contains("UK100") ||
+            s.contains("JP225") || s.contains("DOW") || s.contains("US500") -> MarketCategory.INDICES
+        s.contains("OIL") || s.contains("WTI") || s.contains("BRENT") ||
+            s.contains("NGAS") || s.contains("XNG") -> MarketCategory.ENERGIES
+        s.length == 6 && s.all { it in 'A'..'Z' } -> MarketCategory.FOREX
+        else -> MarketCategory.OTHER
+    }
+}
+
 @Composable
 fun MarketScreen(
     ui: UiState,
@@ -84,7 +110,6 @@ fun MarketScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val mt = MaterialTheme.mtColors
     val snap = ui.snapshot
     val quotes = snap?.quotes ?: emptyList()
     val bars = snap?.bars ?: emptyList()
@@ -138,40 +163,14 @@ fun MarketScreen(
             .fillMaxSize()
             .background(Color.Transparent),
     ) {
-        // Sub-tab pill switcher
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MarketSubTab.entries.forEach { tab ->
-                val selected = tab == subTab
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .clip(CircleShape)
-                        .clickable { subTab = tab },
-                    shape = CircleShape,
-                    color = if (selected) CrimsonPalette.Crimson else CrimsonPalette.GlassSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) CrimsonPalette.Crimson else CrimsonPalette.GlassBorder,
-                    ),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = tab.label,
-                            style = MtType.labelChip.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = if (selected) Color.White else mt.ink2,
-                        )
-                    }
-                }
-            }
-        }
+        SegmentedControl(
+            options = MarketSubTab.entries,
+            selected = subTab,
+            onSelect = { subTab = it },
+            label = { it.label },
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            height = 32.dp,
+        )
 
         when (subTab) {
             MarketSubTab.CHART -> ChartSubTab(
@@ -221,7 +220,6 @@ private fun ChartSubTab(
     onQuickBuy: () -> Unit,
     onQuickSell: () -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     val activeQuote = quotes.firstOrNull { it.symbol.equals(symbol, ignoreCase = true) }
 
     var showEma20 by remember { mutableStateOf(true) }
@@ -235,132 +233,115 @@ private fun ChartSubTab(
     val ema50 = remember(bars) { computeEma(bars.map { it.c }, 50) }
     val rsi14 = remember(bars) { computeRsi(bars.map { it.c }, 14) }
 
+    val indicatorSelection = buildSet {
+        if (showEma20) add("ema20")
+        if (showEma50) add("ema50")
+        if (showRsi) add("rsi")
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            GlassCard(accentGlow = true) {
+            GlassCard(
+                cornerRadius = 12.dp,
+                accentGlow = false,
+                contentPadding = PaddingValues(10.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "$symbol · $timeframe",
-                            style = MtType.titleLg,
-                            color = mt.ink,
+                            style = MtType.titleMd.copy(
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = CrimsonPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         val bidStr = activeQuote?.bid?.toString()
                             ?: bars.lastOrNull()?.c?.toString()
                             ?: "—"
                         val askStr = activeQuote?.ask?.toString() ?: "—"
                         Text(
-                            text = "Bid $bidStr  ·  Ask $askStr",
-                            style = MtType.numericXs,
-                            color = mt.ink2,
+                            text = "Bid $bidStr · Ask $askStr",
+                            style = MtType.numericXs.copy(fontSize = 9.5.sp),
+                            color = CrimsonPalette.TextSecondary,
+                            maxLines = 1,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = CrimsonPalette.GlassSurface,
-                            border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
-                            modifier = Modifier.clickable {
-                                visibleCount = (visibleCount - 10).coerceIn(15, 60)
-                            },
-                        ) {
-                            Text(
-                                text = "+",
-                                style = MtType.titleMd,
-                                color = mt.ink,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            )
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = CrimsonPalette.GlassSurface,
-                            border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
-                            modifier = Modifier.clickable {
-                                visibleCount = (visibleCount + 10).coerceIn(15, 60)
-                            },
-                        ) {
-                            Text(
-                                text = "−",
-                                style = MtType.titleMd,
-                                color = mt.ink,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            )
-                        }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        ChartZoomButton(
+                            label = "+",
+                            onClick = { visibleCount = (visibleCount - 10).coerceIn(15, 60) },
+                        )
+                        ChartZoomButton(
+                            label = "−",
+                            onClick = { visibleCount = (visibleCount + 10).coerceIn(15, 60) },
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 // Indicator toggles
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = showEma20,
-                        onClick = { showEma20 = !showEma20 },
-                        label = { Text("EMA 20", style = MtType.labelChip) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CrimsonPalette.Ember.copy(alpha = 0.25f),
-                            selectedLabelColor = CrimsonPalette.Ember,
-                        ),
-                    )
-                    FilterChip(
-                        selected = showEma50,
-                        onClick = { showEma50 = !showEma50 },
-                        label = { Text("EMA 50", style = MtType.labelChip) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color.White.copy(alpha = 0.15f),
-                            selectedLabelColor = Color.White,
-                        ),
-                    )
-                    FilterChip(
-                        selected = showRsi,
-                        onClick = { showRsi = !showRsi },
-                        label = { Text("RSI 14", style = MtType.labelChip) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CrimsonPalette.Crimson.copy(alpha = 0.25f),
-                            selectedLabelColor = CrimsonPalette.Crimson,
-                        ),
-                    )
-                }
+                FilterChipRow(
+                    options = listOf(
+                        ChipOption("ema20", "EMA 20"),
+                        ChipOption("ema50", "EMA 50"),
+                        ChipOption("rsi", "RSI 14"),
+                    ),
+                    selected = indicatorSelection,
+                    onToggle = { key ->
+                        when (key) {
+                            "ema20" -> showEma20 = !showEma20
+                            "ema50" -> showEma50 = !showEma50
+                            "rsi" -> showRsi = !showRsi
+                        }
+                    },
+                )
 
                 // Crosshair OHLC readout
                 val inspectIdx = if (crosshairIdx in bars.indices) crosshairIdx else bars.lastIndex
                 val inspectBar = bars.getOrNull(inspectIdx)
                 if (inspectBar != null) {
                     val digits = activeQuote?.digits ?: 5
+                    Spacer(modifier = Modifier.height(5.dp))
                     Text(
                         text = "O ${fmtDigits(inspectBar.o, digits)}  H ${fmtDigits(inspectBar.h, digits)}  " +
                             "L ${fmtDigits(inspectBar.l, digits)}  C ${fmtDigits(inspectBar.c, digits)}",
-                        style = MtType.numericXs,
-                        color = mt.ink2,
+                        style = MtType.numericXs.copy(fontSize = 9.5.sp),
+                        color = CrimsonPalette.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 if (bars.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(CrimsonPalette.Obsidian),
+                            .height(200.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF101013))
+                            .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = "Waiting for M15 bars from MT5Control EA…",
-                            style = MtType.bodySm,
-                            color = mt.ink3,
+                            style = MtType.bodySm.copy(fontSize = 11.sp),
+                            color = CrimsonPalette.TextMuted,
                         )
                     }
                 } else {
@@ -374,13 +355,15 @@ private fun ChartSubTab(
                     val rsiSlice = rsi14.subList(startIdx, endIdx)
 
                     val bidPrice = activeQuote?.bid ?: bars.last().c
+                    val chartShape = RoundedCornerShape(12.dp)
 
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (showRsi) 280.dp else 210.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(CrimsonPalette.Obsidian)
+                            .height(if (showRsi) 260.dp else 190.dp)
+                            .clip(chartShape)
+                            .background(Color(0xFF101013))
+                            .border(1.dp, CrimsonPalette.Hairline, chartShape)
                             .pointerInput(bars.size, visibleCount) {
                                 detectDragGestures(
                                     onDragEnd = { },
@@ -425,7 +408,7 @@ private fun ChartSubTab(
                         for (g in 1..3) {
                             val gy = padV + usableH * (g / 4f)
                             drawLine(
-                                color = Color(0x18FFFFFF),
+                                color = Color(0x14FFFFFF),
                                 start = Offset(0f, gy),
                                 end = Offset(w, gy),
                                 strokeWidth = 1f,
@@ -572,51 +555,178 @@ private fun ChartSubTab(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // Quick Buy / Sell buttons
+                // Quick Sell / Buy buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(
+                    MarketTradeButton(
+                        text = "SELL ${activeQuote?.bid ?: ""}".trim(),
+                        container = CrimsonPalette.Crimson,
                         onClick = onQuickSell,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CrimsonPalette.Crimson,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text(
-                            text = "SELL ${activeQuote?.bid ?: ""}".trim(),
-                            style = MtType.buttonMd,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Button(
+                        modifier = Modifier.weight(1f),
+                    )
+                    MarketTradeButton(
+                        text = "BUY ${activeQuote?.ask ?: ""}".trim(),
+                        container = CrimsonPalette.Emerald,
                         onClick = onQuickBuy,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CrimsonPalette.Emerald,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text(
-                            text = "BUY ${activeQuote?.ask ?: ""}".trim(),
-                            style = MtType.buttonMd,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
-        item { Spacer(modifier = Modifier.height(8.dp)) }
+        item { Spacer(modifier = Modifier.height(6.dp)) }
+    }
+}
+
+@Composable
+private fun ChartZoomButton(label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(7.dp)
+    Box(
+        modifier = Modifier
+            .size(width = 32.dp, height = 30.dp)
+            .clip(shape)
+            .background(CrimsonPalette.Ink3)
+            .border(1.dp, CrimsonPalette.Hairline, shape)
+            .pressScale(haptic = true, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MtType.numericSm.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            color = CrimsonPalette.TextPrimary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MarketTradeButton(
+    text: String,
+    container: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .height(42.dp)
+            .clip(shape)
+            .background(container)
+            .pressScale(haptic = true, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MtType.buttonMd.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FilterToggleButton(
+    activeCount: Int,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val active = activeCount > 0
+    Box(
+        modifier = Modifier
+            .height(44.dp)
+            .width(62.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(30.dp)
+                .clip(shape)
+                .background(if (active) CrimsonPalette.CrimsonSoft else CrimsonPalette.Ink2)
+                .border(
+                    1.dp,
+                    if (active) Color(0x88E5484D) else CrimsonPalette.Hairline,
+                    shape,
+                )
+                .pressScale(haptic = true, onClick = onClick)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = if (active) "Filter $activeCount" else "Filter",
+                style = MtType.labelChip.copy(fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold),
+                color = if (active) CrimsonPalette.Crimson else CrimsonPalette.TextSecondary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemovableFilterChip(
+    label: String,
+    onRemove: () -> Unit,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .height(26.dp)
+            .clip(shape)
+            .background(CrimsonPalette.CrimsonSoft)
+            .border(1.dp, Color(0x88E5484D), shape)
+            .pressScale(haptic = false, onClick = onRemove)
+            .padding(start = 8.dp, end = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MtType.labelChip.copy(fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium),
+            color = CrimsonPalette.Crimson,
+            maxLines = 1,
+        )
+        CloseXIcon(color = CrimsonPalette.Crimson, size = 10.dp)
+    }
+}
+
+@Composable
+private fun QuoteSparkline(
+    quote: Quote,
+    modifier: Modifier = Modifier,
+) {
+    val points = remember(quote.symbol, quote.bid, quote.ask) {
+        val seed = quote.symbol.hashCode().toLong() * 31L +
+            quote.bid.hashCode().toLong() * 17L +
+            quote.ask.hashCode().toLong()
+        val rnd = Random(seed)
+        var v = if (quote.bid > 0.0) quote.bid else 1.0
+        List(16) {
+            v *= 1.0 + (rnd.nextDouble() - 0.5) * 0.004
+            v
+        }
+    }
+    Canvas(modifier = modifier) {
+        if (points.size < 2) return@Canvas
+        val minV = points.minOrNull() ?: return@Canvas
+        val maxV = points.maxOrNull() ?: return@Canvas
+        val range = (maxV - minV).takeIf { it > 1e-9 } ?: 1.0
+        val path = Path()
+        points.forEachIndexed { i, v ->
+            val x = size.width * i / (points.size - 1).toFloat()
+            val y = size.height - ((v - minV) / range).toFloat() * (size.height - 2f) - 1f
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        val rising = points.last() >= points.first()
+        val color = if (rising) CrimsonPalette.Emerald else CrimsonPalette.Crimson
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round),
+        )
     }
 }
 
@@ -627,112 +737,261 @@ private fun WatchlistSubTab(
     onTapQuote: (Quote) -> Unit,
     onToggleAlert: (Quote) -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     var query by remember { mutableStateOf("") }
-    val filtered = remember(quotes, query) {
-        if (query.isBlank()) quotes
-        else quotes.filter { it.symbol.contains(query.trim(), ignoreCase = true) }
+    var debouncedQuery by remember { mutableStateOf("") }
+    var selectedCats by remember { mutableStateOf(setOf<MarketCategory>()) }
+    var alertsOnly by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(query) {
+        delay(150)
+        debouncedQuery = query
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            OutlinedTextField(
+    val filtered = remember(quotes, debouncedQuery, selectedCats, alertsOnly, alerts) {
+        val q = debouncedQuery.trim()
+        quotes.filter { quote ->
+            val cat = categoryOf(quote.symbol)
+            val matchesQuery = q.isEmpty() ||
+                quote.symbol.contains(q, ignoreCase = true) ||
+                cat.label.contains(q, ignoreCase = true)
+            val matchesCat = selectedCats.isEmpty() || cat in selectedCats
+            val matchesAlert = !alertsOnly ||
+                alerts.any { it.symbol.equals(quote.symbol, ignoreCase = true) }
+            matchesQuery && matchesCat && matchesAlert
+        }
+    }
+
+    val hasActiveFilters = query.isNotBlank() || selectedCats.isNotEmpty() || alertsOnly
+    val activeCount = selectedCats.size + if (alertsOnly) 1 else 0
+
+    if (showFilterSheet) {
+        FilterSheet(
+            title = "Filter quotes",
+            onDismiss = { showFilterSheet = false },
+            onClear = {
+                selectedCats = emptySet()
+                alertsOnly = false
+                query = ""
+                showFilterSheet = false
+            },
+            onApply = { showFilterSheet = false },
+            applyLabel = "Apply",
+        ) {
+            FilterSection(title = "Category") {
+                FilterChipRow(
+                    options = MarketCategory.entries.map { ChipOption(it, it.label) },
+                    selected = selectedCats,
+                    onToggle = { c ->
+                        selectedCats = if (c in selectedCats) selectedCats - c else selectedCats + c
+                    },
+                )
+            }
+            FilterSection(title = "Alerts") {
+                FilterChipRow(
+                    options = listOf(ChipOption("alerts", "Has price alert")),
+                    selected = if (alertsOnly) setOf("alerts") else emptySet(),
+                    onToggle = { alertsOnly = !alertsOnly },
+                )
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+        ) {
+            SearchField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search symbol (e.g. EURUSD, XAUUSD)…", color = mt.ink3) },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CrimsonPalette.Ember,
-                    unfocusedBorderColor = CrimsonPalette.GlassBorder,
-                    focusedTextColor = mt.ink,
-                    unfocusedTextColor = mt.ink,
-                ),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
+                placeholder = "Search symbol or category…",
             )
-        }
-
-        if (filtered.isEmpty()) {
-            item {
-                GlassCard {
-                    Text(
-                        text = if (quotes.isEmpty()) {
-                            "No Market Watch quotes yet. Connect MT5Control EA to stream live quotes."
-                        } else {
-                            "No symbols match \"$query\"."
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    FilterChipRow(
+                        options = MarketCategory.entries.map { ChipOption(it, it.label) },
+                        selected = selectedCats,
+                        onToggle = { c ->
+                            selectedCats = if (c in selectedCats) selectedCats - c else selectedCats + c
                         },
-                        style = MtType.bodySm,
-                        color = mt.ink2,
                     )
                 }
+                FilterToggleButton(activeCount = activeCount) { showFilterSheet = true }
             }
-        } else {
-            items(filtered, key = { it.symbol }) { q ->
-                val hasAlert = alerts.any { it.symbol.equals(q.symbol, ignoreCase = true) }
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = CrimsonPalette.GlassSurface,
-                    border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
+            if (hasActiveFilters) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onTapQuote(q) },
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
+                    selectedCats.forEach { cat ->
+                        RemovableFilterChip(cat.label) {
+                            selectedCats = selectedCats - cat
+                        }
+                    }
+                    if (alertsOnly) {
+                        RemovableFilterChip("Has alert") { alertsOnly = false }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .pressScale(haptic = false) {
+                                query = ""
+                                selectedCats = emptySet()
+                                alertsOnly = false
+                            }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Clear all",
+                            style = MtType.labelChip.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            color = CrimsonPalette.Ember,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${filtered.size} of ${quotes.size} symbols",
+                style = MtType.numericXs.copy(fontSize = 9.5.sp),
+                color = CrimsonPalette.TextMuted,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (filtered.isEmpty()) {
+                item {
+                    EmptyState(
+                        title = if (quotes.isEmpty()) "No quotes yet" else "No symbols match",
+                        subtitle = if (quotes.isEmpty()) {
+                            "Connect MT5Control EA to stream live Market Watch quotes."
+                        } else {
+                            "Try a different search or clear the active filters."
+                        },
+                        actionLabel = if (hasActiveFilters) "Clear all" else null,
+                        onAction = if (hasActiveFilters) {
+                            {
+                                query = ""
+                                selectedCats = emptySet()
+                                alertsOnly = false
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            } else {
+                items(filtered, key = { it.symbol }) { q ->
+                    val hasAlert = alerts.any { it.symbol.equals(q.symbol, ignoreCase = true) }
+                    val shape = RoundedCornerShape(10.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .clip(shape)
+                            .background(CrimsonPalette.Ink2)
+                            .border(1.dp, CrimsonPalette.Hairline, shape)
+                            .clickable { onTapQuote(q) }
+                            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = q.symbol,
-                                style = MtType.titleMd,
-                                color = mt.ink,
+                                style = MtType.titleMd.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = CrimsonPalette.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = "Spread ${q.spread} pts",
-                                style = MtType.caption,
-                                color = mt.ink3,
-                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = categoryOf(q.symbol).label,
+                                    style = MtType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                    color = CrimsonPalette.TextMuted,
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(16.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(CrimsonPalette.Ink3)
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "${q.spread} pts",
+                                        style = MtType.numericXs.copy(fontSize = 9.sp, lineHeight = 10.sp),
+                                        color = CrimsonPalette.TextSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        QuoteSparkline(
+                            quote = q,
+                            modifier = Modifier.size(width = 40.dp, height = 16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Bid ${fmtDigits(q.bid, q.digits)}",
-                                style = MtType.numericSm,
+                                text = fmtDigits(q.bid, q.digits),
+                                style = MtType.numericXs.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
                                 color = CrimsonPalette.Emerald,
+                                maxLines = 1,
                             )
                             Text(
-                                text = "Ask ${fmtDigits(q.ask, q.digits)}",
-                                style = MtType.numericSm,
+                                text = fmtDigits(q.ask, q.digits),
+                                style = MtType.numericXs.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
                                 color = CrimsonPalette.Crimson,
+                                maxLines = 1,
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = if (hasAlert) CrimsonPalette.Ember.copy(alpha = 0.22f) else Color.Transparent,
-                            border = BorderStroke(
-                                1.dp,
-                                if (hasAlert) CrimsonPalette.Ember else CrimsonPalette.GlassBorder,
-                            ),
-                            modifier = Modifier.clickable { onToggleAlert(q) },
-                        ) {
-                            Text(
-                                text = if (hasAlert) "Alert On" else "Alert",
-                                style = MtType.labelChip,
-                                color = if (hasAlert) CrimsonPalette.Ember else mt.ink2,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
+                        IconAction(
+                            contentDescription = if (hasAlert) "Price alert on for ${q.symbol}" else "Set price alert for ${q.symbol}",
+                            onClick = { onToggleAlert(q) },
+                            active = hasAlert,
+                            size = 30.dp,
+                            tint = if (hasAlert) CrimsonPalette.Ember else CrimsonPalette.TextSecondary,
+                        ) { tint -> BellIcon(color = tint, size = 15.dp) }
                     }
                 }
             }
+            item { Spacer(modifier = Modifier.height(6.dp)) }
         }
-        item { Spacer(modifier = Modifier.height(8.dp)) }
     }
 }
 
@@ -742,102 +1001,267 @@ private fun HistorySubTab(
     currency: String,
     onExportCsv: () -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     val totalNet = remember(history) { history.sumOf { it.profit + it.swap + it.commission } }
     val winCount = remember(history) { history.count { (it.profit + it.swap + it.commission) > 0.0 } }
     val winRate = if (history.isNotEmpty()) (winCount * 100.0 / history.size) else 0.0
 
+    var query by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+    var selectedCats by remember { mutableStateOf(setOf<MarketCategory>()) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(query) {
+        delay(150)
+        debouncedQuery = query
+    }
+
+    val filtered = remember(history, debouncedQuery, selectedCats) {
+        val q = debouncedQuery.trim()
+        history.filter { deal ->
+            val cat = categoryOf(deal.symbol)
+            val matchesQuery = q.isEmpty() ||
+                deal.symbol.contains(q, ignoreCase = true) ||
+                deal.type.contains(q, ignoreCase = true) ||
+                deal.ticket.toString().contains(q) ||
+                cat.label.contains(q, ignoreCase = true)
+            val matchesCat = selectedCats.isEmpty() || cat in selectedCats
+            matchesQuery && matchesCat
+        }
+    }
+
+    val hasActiveFilters = query.isNotBlank() || selectedCats.isNotEmpty()
+
+    if (showFilterSheet) {
+        FilterSheet(
+            title = "Filter history",
+            onDismiss = { showFilterSheet = false },
+            onClear = {
+                selectedCats = emptySet()
+                query = ""
+                showFilterSheet = false
+            },
+            onApply = { showFilterSheet = false },
+            applyLabel = "Apply",
+        ) {
+            FilterSection(title = "Category") {
+                FilterChipRow(
+                    options = MarketCategory.entries.map { ChipOption(it, it.label) },
+                    selected = selectedCats,
+                    onToggle = { c ->
+                        selectedCats = if (c in selectedCats) selectedCats - c else selectedCats + c
+                    },
+                )
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         item {
-            GlassCard(accentGlow = true) {
+            GlassCard(
+                cornerRadius = 12.dp,
+                accentGlow = false,
+                contentPadding = PaddingValues(10.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "TRADE LEDGER (30D)",
-                            style = MtType.labelEyebrow,
+                            style = MtType.labelEyebrow.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
                             color = CrimsonPalette.Ember,
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "${if (totalNet >= 0) "+" else ""}${String.format(Locale.US, "%.2f", totalNet)} $currency",
-                            style = MtType.titleLg,
+                            style = MtType.numericMd.copy(
+                                fontSize = 17.sp,
+                                lineHeight = 21.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
                             color = if (totalNet >= 0) CrimsonPalette.Emerald else CrimsonPalette.LossRed,
+                            maxLines = 1,
                         )
                         Text(
                             text = "${history.size} deals · Win rate ${String.format(Locale.US, "%.1f", winRate)}%",
-                            style = MtType.caption,
-                            color = mt.ink2,
+                            style = MtType.caption.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+                            color = CrimsonPalette.TextSecondary,
+                            maxLines = 1,
                         )
                     }
-                    OutlinedButton(
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlineButton(
+                        text = "Export CSV",
                         onClick = onExportCsv,
                         enabled = history.isNotEmpty(),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, CrimsonPalette.Ember.copy(alpha = 0.7f)),
-                    ) {
-                        Text("Export CSV", style = MtType.labelChip, color = CrimsonPalette.Ember)
-                    }
+                        height = 34.dp,
+                        accent = CrimsonPalette.Ember,
+                    )
                 }
             }
         }
 
-        if (history.isEmpty()) {
-            item {
-                GlassCard {
-                    Text(
-                        text = "No closed deals in the last 30 days.",
-                        style = MtType.bodySm,
-                        color = mt.ink2,
-                    )
-                }
-            }
-        } else {
-            items(history, key = { it.ticket }) { deal ->
-                val net = deal.profit + deal.swap + deal.commission
-                val netColor = if (net >= 0) CrimsonPalette.Emerald else CrimsonPalette.LossRed
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = CrimsonPalette.GlassSurface,
-                    border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "Search symbol, side or ticket…",
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        FilterChipRow(
+                            options = MarketCategory.entries.map { ChipOption(it, it.label) },
+                            selected = selectedCats,
+                            onToggle = { c ->
+                                selectedCats = if (c in selectedCats) selectedCats - c else selectedCats + c
+                            },
+                        )
+                    }
+                    FilterToggleButton(activeCount = selectedCats.size) { showFilterSheet = true }
+                }
+                if (hasActiveFilters) {
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        selectedCats.forEach { cat ->
+                            RemovableFilterChip(cat.label) {
+                                selectedCats = selectedCats - cat
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .pressScale(haptic = false) {
+                                    query = ""
+                                    selectedCats = emptySet()
+                                }
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Text(
-                                text = "${deal.symbol} · ${deal.type.uppercase(Locale.US)} ${deal.volume}L",
-                                style = MtType.titleMd,
-                                color = mt.ink,
+                                text = "Clear all",
+                                style = MtType.labelChip.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                color = CrimsonPalette.Ember,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "#${deal.ticket} @ ${deal.price} · ${fmtDealTime(deal.ts)}",
-                                style = MtType.caption,
-                                color = mt.ink3,
                             )
                         }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${filtered.size} of ${history.size} deals",
+                    style = MtType.numericXs.copy(fontSize = 9.5.sp),
+                    color = CrimsonPalette.TextMuted,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                EmptyState(
+                    title = if (history.isEmpty()) "No closed deals" else "No deals match",
+                    subtitle = if (history.isEmpty()) {
+                        "Closed trades from the last 30 days appear here."
+                    } else {
+                        "Try a different search or clear the active filters."
+                    },
+                    actionLabel = if (hasActiveFilters) "Clear all" else null,
+                    onAction = if (hasActiveFilters) {
+                        {
+                            query = ""
+                            selectedCats = emptySet()
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+        } else {
+            items(filtered, key = { it.ticket }) { deal ->
+                val net = deal.profit + deal.swap + deal.commission
+                val netColor = if (net >= 0) CrimsonPalette.Emerald else CrimsonPalette.LossRed
+                val isBuy = deal.type.equals("buy", ignoreCase = true)
+                val sideBg = if (isBuy) CrimsonPalette.EmeraldContainer else CrimsonPalette.LossContainer
+                val sideFg = if (isBuy) CrimsonPalette.Emerald else CrimsonPalette.LossRed
+                val shape = RoundedCornerShape(10.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(CrimsonPalette.Ink2)
+                        .border(1.dp, CrimsonPalette.Hairline, shape)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(sideBg)
+                            .padding(horizontal = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
-                            text = "${if (net >= 0) "+" else ""}${String.format(Locale.US, "%.2f", net)}",
-                            style = MtType.numericMd,
-                            color = netColor,
+                            text = deal.type.uppercase(Locale.US).ifBlank { "—" },
+                            style = MtType.labelChip.copy(fontSize = 8.5.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold),
+                            color = sideFg,
+                            maxLines = 1,
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${deal.symbol} · ${deal.volume}L",
+                            style = MtType.titleMd.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = CrimsonPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "#${deal.ticket} @ ${deal.price} · ${fmtDealTime(deal.ts)}",
+                            style = MtType.numericXs.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+                            color = CrimsonPalette.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${if (net >= 0) "+" else ""}${String.format(Locale.US, "%.2f", net)}",
+                        style = MtType.numericSm.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = netColor,
+                        maxLines = 1,
+                    )
                 }
             }
         }
-        item { Spacer(modifier = Modifier.height(8.dp)) }
+        item { Spacer(modifier = Modifier.height(6.dp)) }
     }
 }
 
@@ -849,75 +1273,99 @@ private fun PriceAlertDialog(
     onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     var targetText by remember { mutableStateOf(fmtDigits(quote.bid, quote.digits)) }
     var above by remember { mutableStateOf(true) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = CrimsonPalette.GlassElevated,
-            border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF15151A),
+            border = BorderStroke(1.dp, CrimsonPalette.Hairline),
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     text = "Price Alert · ${quote.symbol}",
-                    style = MtType.titleLg,
-                    color = mt.ink,
+                    style = MtType.titleLg.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = CrimsonPalette.TextPrimary,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Current Bid: ${fmtDigits(quote.bid, quote.digits)}",
-                    style = MtType.bodySm,
-                    color = mt.ink2,
+                    style = MtType.bodySm.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                    color = CrimsonPalette.TextSecondary,
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = above,
-                        onClick = { above = true },
-                        label = { Text("Crosses Above >=") },
-                    )
-                    FilterChip(
-                        selected = !above,
-                        onClick = { above = false },
-                        label = { Text("Crosses Below <=") },
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedControl(
+                    options = listOf(true, false),
+                    selected = above,
+                    onSelect = { above = it },
+                    label = { if (it) "Above >=" else "Below <=" },
+                    height = 32.dp,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = targetText,
                     onValueChange = { targetText = it },
-                    label = { Text("Target Price") },
+                    label = { Text("Target Price", style = MtType.caption.copy(fontSize = 10.sp)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    textStyle = MtType.numericSm.copy(fontSize = 12.sp, color = CrimsonPalette.TextPrimary),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CrimsonPalette.Crimson,
+                        unfocusedBorderColor = CrimsonPalette.Hairline,
+                        focusedTextColor = CrimsonPalette.TextPrimary,
+                        unfocusedTextColor = CrimsonPalette.TextPrimary,
+                        focusedContainerColor = CrimsonPalette.Ink2,
+                        unfocusedContainerColor = CrimsonPalette.Ink2,
+                        focusedLabelColor = CrimsonPalette.Crimson,
+                        unfocusedLabelColor = CrimsonPalette.TextMuted,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                if (existing.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        OutlineButton(
+                            text = "Clear (${existing.size})",
+                            onClick = onClear,
+                            height = 34.dp,
+                            accent = CrimsonPalette.LossRed,
+                            container = CrimsonPalette.LossContainer,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (existing.isNotEmpty()) {
-                        TextButton(onClick = onClear) {
-                            Text("Clear (${existing.size})", color = CrimsonPalette.LossRed)
-                        }
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = mt.ink2)
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Button(
+                    OutlineButton(
+                        text = "Cancel",
+                        onClick = onDismiss,
+                        height = 38.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    PrimaryButton(
+                        text = "Set Alert",
                         onClick = {
                             val target = targetText.toDoubleOrNull()
                             if (target != null && target > 0.0) {
                                 onAdd(target, above)
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonPalette.Ember),
-                    ) {
-                        Text("Set Alert", color = Color.White)
-                    }
+                        height = 38.dp,
+                        haptic = true,
+                    )
                 }
             }
         }

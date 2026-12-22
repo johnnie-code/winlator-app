@@ -179,8 +179,8 @@ fun JobsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Transparent),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Row(
@@ -190,7 +190,7 @@ fun JobsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "CRIMSONDESK · STRATEGY LAB",
+                        text = "KURENAI · STRATEGY LAB",
                         style = MtType.labelEyebrow,
                         color = mt.secondaryDeep,
                     )
@@ -201,67 +201,33 @@ fun JobsScreen(
                         color = mt.ink,
                     )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = CrimsonPalette.GlassSurface,
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { onGoToSetup() },
+                    modifier = Modifier.height(40.dp),
+                    shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, mt.glassBorder),
-                    modifier = Modifier.clickable { onGoToSetup() },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = CrimsonPalette.Ink3,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = if (sharedFolderName.isNullOrBlank()) "SETUP" else "MT5CTL",
                         style = MtType.labelChip,
                         color = mt.secondaryText,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
         }
 
-        // Segmented pill switcher
+        // Segmented section switcher
         item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = CrimsonPalette.GlassSurface,
-                border = BorderStroke(1.dp, mt.glassBorder),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    JobsSection.entries.forEach { tab ->
-                        val active = tab == section
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .then(
-                                    if (active) {
-                                        Modifier.background(
-                                            Brush.horizontalGradient(
-                                                listOf(CrimsonPalette.Crimson, CrimsonPalette.Ember),
-                                            ),
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .clickable { section = tab },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = tab.label,
-                                style = MtType.labelBadge,
-                                color = if (active) Color.White else mt.ink2,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
+            SegmentedControl(
+                options = JobsSection.entries,
+                selected = section,
+                onSelect = { section = it },
+                label = { it.label },
+            )
         }
 
         // Active / Latest job live status banner
@@ -284,7 +250,7 @@ fun JobsScreen(
             JobsSection.BUILD -> {
                 // Upload & Compile Card
                 item {
-                    GlassCard(accentGlow = true) {
+                    GlassCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -303,7 +269,7 @@ fun JobsScreen(
                                     color = mt.ink,
                                 )
                             }
-                            OutlinedButton(
+                            androidx.compose.material3.OutlinedButton(
                                 onClick = { mq5Picker.launch(arrayOf("*/*")) },
                                 shape = CircleShape,
                                 border = BorderStroke(1.dp, CrimsonPalette.Ember.copy(alpha = 0.7f)),
@@ -349,7 +315,7 @@ fun JobsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            OutlinedButton(
+                            androidx.compose.material3.OutlinedButton(
                                 onClick = { showCodeEditor = true },
                                 modifier = Modifier.height(48.dp),
                                 shape = RoundedCornerShape(14.dp),
@@ -475,7 +441,7 @@ fun JobsScreen(
 
             JobsSection.BACKTEST -> {
                 item {
-                    GlassCard(accentGlow = true) {
+                    GlassCard {
                         Text(
                             text = "STRATEGY TESTER",
                             style = MtType.labelEyebrow,
@@ -687,7 +653,7 @@ fun JobsScreen(
 
                         if (btVisual) {
                             Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
+                            androidx.compose.material3.OutlinedButton(
                                 onClick = {
                                     if (!RuntimeManager.launchVisualBacktest(context)) {
                                         onGoToSetup()
@@ -796,10 +762,7 @@ private fun ActiveJobBanner(
         JobState.QUEUED -> mt.ink2
     }
 
-    GlassCard(
-        accentGlow = job.state == JobState.RUNNING,
-        contentPadding = PaddingValues(14.dp),
-    ) {
+    GlassCard(contentPadding = PaddingValues(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -841,21 +804,23 @@ private fun ActiveJobBanner(
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = CircleShape,
-                color = badgeBg,
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(badgeBg)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = job.state.wire.uppercase(Locale.US),
                     style = MtType.labelChip,
                     color = badgeFg,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
         }
         if (job.visual && (job.state == JobState.RUNNING || job.state == JobState.QUEUED)) {
             Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(
+            androidx.compose.material3.OutlinedButton(
                 onClick = onWatchVisual,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -899,7 +864,7 @@ private fun BacktestResultsCard(
         }
     }
 
-    GlassCard(accentGlow = true) {
+    GlassCard {
         Text(
             text = "BACKTEST REPORT · ${job.symbol} ${job.period}",
             style = MtType.labelEyebrow,
@@ -970,7 +935,7 @@ private fun BacktestResultsCard(
                 initialDeposit = report.initialDeposit,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp),
+                    .height(120.dp),
             )
         }
 
@@ -990,7 +955,7 @@ private fun BacktestResultsCard(
                     color = mt.secondaryDeep,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
+                    androidx.compose.material3.OutlinedButton(
                         onClick = {
                             isPlaying = false
                             if (replayIndex > 0) replayIndex--
@@ -1018,7 +983,7 @@ private fun BacktestResultsCard(
                     ) {
                         Text(if (isPlaying) "Pause" else "Play", style = MtType.labelBadge)
                     }
-                    OutlinedButton(
+                    androidx.compose.material3.OutlinedButton(
                         onClick = {
                             isPlaying = false
                             if (replayIndex < deals.lastIndex) replayIndex++
@@ -1051,7 +1016,7 @@ private fun BacktestResultsCard(
             val currentDeal = deals[replayIndex]
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = Color(0xFF161620),
                 border = BorderStroke(1.dp, mt.glassBorder),
             ) {
@@ -1092,33 +1057,6 @@ private fun BacktestResultsCard(
     }
 }
 
-@Composable
-private fun MetricTile(
-    label: String,
-    value: String,
-    valueColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    val mt = MaterialTheme.mtColors
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF161620),
-        border = BorderStroke(1.dp, mt.glassBorder),
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(text = label, style = MtType.labelEyebrow.copy(fontSize = 9.5.sp), color = mt.ink3)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = value,
-                style = MtType.numericMd.copy(fontWeight = FontWeight.Bold),
-                color = valueColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
 @Composable
 private fun EquityCurveCanvas(
@@ -1135,7 +1073,7 @@ private fun EquityCurveCanvas(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = Color(0xFF0A0A10),
         border = BorderStroke(1.dp, Color(0x22FFFFFF)),
     ) {
@@ -1295,9 +1233,9 @@ private fun JobQueueRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0x1AE11D48) else Color.Transparent)
+            .background(if (selected) Color(0x14FFFFFF) else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -1352,11 +1290,11 @@ private fun Mq5CodeEditorDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(12.dp),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(14.dp),
             color = CrimsonPalette.Obsidian,
             border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+            Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1366,7 +1304,7 @@ private fun Mq5CodeEditorDialog(
                         Text(
                             text = "MQL5 SOURCE EDITOR",
                             style = MtType.labelEyebrow,
-                            color = CrimsonPalette.Ember,
+                            color = mt.ink3,
                         )
                         Text(
                             text = "$expertName.mq5 · $lineCount lines",
@@ -1392,7 +1330,7 @@ private fun Mq5CodeEditorDialog(
                         .fillMaxWidth()
                         .weight(1f),
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF0B0B10),
+                    color = mt.logBackground,
                     border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
                 ) {
                     Box(

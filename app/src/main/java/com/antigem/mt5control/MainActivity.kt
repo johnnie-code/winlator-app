@@ -19,13 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
@@ -111,6 +111,8 @@ private fun Mt5ControlApp() {
 
     var activeTab by rememberSaveable { mutableStateOf(NavTab.DESK) }
     var showStopConfirm by remember { mutableStateOf(false) }
+    var showQuickActions by remember { mutableStateOf(false) }
+    var showOnboarding by remember { mutableStateOf(!isOnboardingDone(context)) }
     var overlay by rememberSaveable { mutableStateOf("") }
     val unreadNotifications = notifLog.count { !it.read }
     val workspaceName = remember { RuntimeManager.getWorkspaceDir(context).name }
@@ -162,6 +164,7 @@ private fun Mt5ControlApp() {
                                 showMessage("Initialize Wine/Box64 runtime first")
                             }
                         },
+                        onOpenQuickActions = { showQuickActions = true },
                     )
                     SignalRail(
                         ui = ui,
@@ -181,55 +184,60 @@ private fun Mt5ControlApp() {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = Color(0xE6181822),
+                        containerColor = Color(0xFF15151A),
                         contentColor = CrimsonPalette.TextPrimary,
                         actionColor = CrimsonPalette.Ember,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp),
                     )
                 }
             },
         ) { innerPadding ->
             val contentModifier = Modifier.padding(innerPadding)
-            when (activeTab) {
-                NavTab.DESK -> DeskScreen(
-                    ui = ui,
-                    flags = flags,
-                    onShowMessage = showMessage,
-                    runtimeRunning = runtime.runtimeRunning,
-                    onContinueTerminal = {
-                        if (!RuntimeManager.resumeMt5Terminal(context)) {
-                            showMessage("PC session is not running")
-                        }
-                    },
-                    modifier = contentModifier,
-                )
-                NavTab.MARKET -> MarketScreen(
-                    ui = ui,
-                    onShowMessage = showMessage,
-                    modifier = contentModifier,
-                )
-                NavTab.CHARTS -> ChartsScreen(
-                    ui = ui,
-                    onShowMessage = showMessage,
-                    modifier = contentModifier,
-                )
-                NavTab.BOTS -> BotsScreen(
-                    onShowMessage = showMessage,
-                    modifier = contentModifier,
-                )
-                NavTab.SETUP -> SetupScreen(
-                    ui = ui,
-                    onShowMessage = showMessage,
-                    onOpenAgent = { overlay = "agent" },
-                    modifier = contentModifier,
-                )
-                NavTab.JOBS -> JobsScreen(
-                    sharedFolderName = workspaceName,
-                    onGoToSetup = { activeTab = NavTab.SETUP },
-                    onShowMessage = showMessage,
-                    modifier = contentModifier,
-                )
+            SharedAxisContent(
+                targetState = activeTab,
+                modifier = contentModifier,
+            ) { state ->
+                when (state as NavTab) {
+                    NavTab.DESK -> DeskScreen(
+                        ui = ui,
+                        flags = flags,
+                        onShowMessage = showMessage,
+                        runtimeRunning = runtime.runtimeRunning,
+                        onContinueTerminal = {
+                            if (!RuntimeManager.resumeMt5Terminal(context)) {
+                                showMessage("PC session is not running")
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    NavTab.MARKET -> MarketScreen(
+                        ui = ui,
+                        onShowMessage = showMessage,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    NavTab.CHARTS -> ChartsScreen(
+                        ui = ui,
+                        onShowMessage = showMessage,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    NavTab.BOTS -> BotsScreen(
+                        onShowMessage = showMessage,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    NavTab.SETUP -> SetupScreen(
+                        ui = ui,
+                        onShowMessage = showMessage,
+                        onOpenAgent = { overlay = "agent" },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    NavTab.JOBS -> JobsScreen(
+                        sharedFolderName = workspaceName,
+                        onGoToSetup = { activeTab = NavTab.SETUP },
+                        onShowMessage = showMessage,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
 
@@ -246,7 +254,34 @@ private fun Mt5ControlApp() {
                 modifier = Modifier.fillMaxSize(),
             )
         }
+
+        OnboardingOverlay(
+            visible = showOnboarding && overlay.isEmpty(),
+            onFinish = {
+                markOnboardingDone(context)
+                showOnboarding = false
+            },
+            onOpenSetup = {
+                markOnboardingDone(context)
+                showOnboarding = false
+                activeTab = NavTab.SETUP
+            },
+            onOpenCharts = {
+                markOnboardingDone(context)
+                showOnboarding = false
+                activeTab = NavTab.CHARTS
+            },
+            onShowMessage = showMessage,
+        )
     }
+
+    QuickActionSheet(
+        visible = showQuickActions,
+        onDismiss = { showQuickActions = false },
+        onSelectTab = { activeTab = it },
+        onShowMessage = showMessage,
+        onReplayOnboarding = { showOnboarding = true },
+    )
 
     UpdateDialog(
         state = updaterState,
@@ -257,18 +292,22 @@ private fun Mt5ControlApp() {
     if (showStopConfirm) {
         AlertDialog(
             onDismissRequest = { showStopConfirm = false },
-            containerColor = CrimsonPalette.GlassSurfaceSolid,
+            containerColor = Color(0xFF15151A),
             titleContentColor = CrimsonPalette.TextPrimary,
             textContentColor = CrimsonPalette.TextSecondary,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = {
                 Text(
                     text = "Stop MT5 PC?",
+                    style = MtType.titleLg.copy(fontSize = 15.sp),
                     fontWeight = FontWeight.SemiBold,
                 )
             },
             text = {
-                Text("This shuts down the running Wine/MT5 session and closes the PC. Use \"Back to App\" inside the PC to keep it running in the background instead.")
+                Text(
+                    text = "This shuts down the running Wine/MT5 session and closes the PC. Use \"Back to App\" inside the PC to keep it running in the background instead.",
+                    style = MtType.bodySm.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                )
             },
             confirmButton = {
                 Button(
@@ -277,18 +316,26 @@ private fun Mt5ControlApp() {
                         RuntimeManager.shutdownRuntime(context)
                         showMessage("MT5 runtime stopped")
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = CrimsonPalette.LossRed,
                         contentColor = Color.White,
                     ),
                 ) {
-                    Text("Stop MT5", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Stop MT5",
+                        style = MtType.buttonMd.copy(fontSize = 12.sp),
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showStopConfirm = false }) {
-                    Text("Cancel", color = CrimsonPalette.Ember)
+                    Text(
+                        text = "Cancel",
+                        style = MtType.buttonMd.copy(fontSize = 12.sp),
+                        color = CrimsonPalette.Ember,
+                    )
                 }
             },
         )

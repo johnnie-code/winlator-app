@@ -2,6 +2,7 @@ package com.antigem.mt5control
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +62,6 @@ fun OrderTicketDialog(
     onDismiss: () -> Unit,
     onSubmitted: (String) -> Unit,
 ) {
-    val mt = MaterialTheme.mtColors
     var selectedKind by remember {
         mutableStateOf(if (initialIsBuy) OrderKind.BUY else OrderKind.SELL)
     }
@@ -78,14 +77,16 @@ fun OrderTicketDialog(
 
     val activeQuote = quotes.firstOrNull { it.symbol.equals(symbol.trim(), ignoreCase = true) }
 
+    val mt = MaterialTheme.mtColors
+
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = CrimsonPalette.Ember,
-        unfocusedBorderColor = CrimsonPalette.GlassBorder,
-        focusedTextColor = mt.ink,
-        unfocusedTextColor = mt.ink,
-        focusedLabelColor = CrimsonPalette.Ember,
-        unfocusedLabelColor = mt.ink2,
-        cursorColor = CrimsonPalette.Ember,
+        focusedBorderColor = CrimsonPalette.Crimson,
+        unfocusedBorderColor = CrimsonPalette.Hairline,
+        focusedTextColor = CrimsonPalette.TextPrimary,
+        unfocusedTextColor = CrimsonPalette.TextPrimary,
+        focusedLabelColor = CrimsonPalette.Crimson,
+        unfocusedLabelColor = CrimsonPalette.TextSecondary,
+        cursorColor = CrimsonPalette.Crimson,
     )
 
     Dialog(
@@ -96,15 +97,15 @@ fun OrderTicketDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = CrimsonPalette.GlassElevated,
-            border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
+            shape = RoundedCornerShape(14.dp),
+            color = mt.dialogSurface,
+            border = BorderStroke(1.dp, CrimsonPalette.Hairline),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                    .padding(16.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -115,16 +116,16 @@ fun OrderTicketDialog(
                         Text(
                             text = "ORDER TICKET",
                             style = MtType.labelEyebrow,
-                            color = CrimsonPalette.Ember,
+                            color = CrimsonPalette.Crimson,
                         )
                         Text(
-                            text = "New Trade Order",
-                            style = MtType.titleLg,
-                            color = mt.ink,
+                            text = "New trade order",
+                            style = MtType.titleLg.copy(fontSize = 15.sp),
+                            color = CrimsonPalette.TextPrimary,
                         )
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("Close", color = mt.ink2)
+                        Text("Close", color = CrimsonPalette.TextSecondary)
                     }
                 }
 
@@ -139,16 +140,20 @@ fun OrderTicketDialog(
                 ) {
                     OrderKind.entries.forEach { kind ->
                         val active = kind == selectedKind
-                        val bg = when {
-                            active && kind.isBuy -> CrimsonPalette.Emerald
-                            active && !kind.isBuy -> CrimsonPalette.Crimson
-                            else -> CrimsonPalette.GlassSurface
-                        }
                         Box(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(bg)
-                                .clickable {
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (active) CrimsonPalette.CrimsonSoft else CrimsonPalette.Ink2,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (active) CrimsonPalette.Crimson.copy(alpha = 0.8f)
+                                    else CrimsonPalette.Hairline,
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .pressScale(haptic = true) {
                                     selectedKind = kind
                                     if (kind.isPending && priceText.isBlank() && activeQuote != null) {
                                         priceText = String.format(
@@ -158,12 +163,16 @@ fun OrderTicketDialog(
                                         )
                                     }
                                 }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = kind.label,
-                                style = MtType.labelChip,
-                                color = if (active) Color.White else mt.ink2,
+                                style = MtType.labelChip.copy(
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (active) CrimsonPalette.Crimson else CrimsonPalette.TextSecondary,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -182,18 +191,18 @@ fun OrderTicketDialog(
                         quotes.forEach { q ->
                             val selected = q.symbol.equals(symbol.trim(), ignoreCase = true)
                             Surface(
-                                shape = CircleShape,
-                                color = if (selected) CrimsonPalette.Ember.copy(alpha = 0.25f) else CrimsonPalette.GlassSurface,
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) CrimsonPalette.Ink3 else CrimsonPalette.Ink2,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (selected) CrimsonPalette.Ember else CrimsonPalette.GlassBorder,
+                                    if (selected) mt.outlineStrong else CrimsonPalette.Hairline,
                                 ),
                                 modifier = Modifier.clickable { symbol = q.symbol },
                             ) {
                                 Text(
                                     text = q.symbol,
                                     style = MtType.labelChip,
-                                    color = if (selected) CrimsonPalette.Ember else mt.ink2,
+                                    color = if (selected) CrimsonPalette.TextPrimary else CrimsonPalette.TextSecondary,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 )
                             }
@@ -216,7 +225,7 @@ fun OrderTicketDialog(
                     Text(
                         text = "Bid ${activeQuote.bid}  ·  Ask ${activeQuote.ask}  ·  Spread ${activeQuote.spread} pts",
                         style = MtType.numericXs,
-                        color = mt.ink2,
+                        color = CrimsonPalette.TextSecondary,
                     )
                 }
 
@@ -252,16 +261,16 @@ fun OrderTicketDialog(
 
                 // % Risk Position Calculator
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = CrimsonPalette.GlassSurface,
-                    border = BorderStroke(1.dp, CrimsonPalette.GlassBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    color = CrimsonPalette.Ink2,
+                    border = BorderStroke(1.dp, CrimsonPalette.Hairline),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
                             text = "% RISK POSITION CALCULATOR",
                             style = MtType.labelEyebrow,
-                            color = mt.ink2,
+                            color = CrimsonPalette.TextSecondary,
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
@@ -287,7 +296,8 @@ fun OrderTicketDialog(
                                 colors = fieldColors,
                                 modifier = Modifier.weight(1f),
                             )
-                            Button(
+                            OutlineButton(
+                                text = "Calc",
                                 onClick = {
                                     val bal = account?.balance ?: 1000.0
                                     val pct = riskPctText.toDoubleOrNull() ?: 1.0
@@ -317,14 +327,9 @@ fun OrderTicketDialog(
                                         }
                                     }
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CrimsonPalette.Ember,
-                                    contentColor = Color.White,
-                                ),
-                            ) {
-                                Text("Calc", style = MtType.labelChip, fontWeight = FontWeight.Bold)
-                            }
+                                height = 38.dp,
+                                accent = CrimsonPalette.Ember,
+                            )
                         }
                     }
                 }
@@ -378,10 +383,8 @@ fun OrderTicketDialog(
                             onSubmitted("${selectedKind.label} $cleanSym (${vol}L) queued")
                         }
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = submitColor,
                         contentColor = Color.White,
