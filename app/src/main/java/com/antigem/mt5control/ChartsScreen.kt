@@ -3,7 +3,6 @@ package com.antigem.mt5control
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -15,14 +14,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -70,7 +70,6 @@ fun ChartsScreen(
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val mt = MaterialTheme.mtColors
     val context = LocalContext.current
     val chartReq by ControlStore.chartRequest.collectAsState()
     val chart by ControlStore.chart.collectAsState()
@@ -167,135 +166,129 @@ fun ChartsScreen(
         else -> null
     }
 
+    // ------------------------------------------------------------------
+    // TradingView-style layout constants
+    // ------------------------------------------------------------------
+    val density = LocalDensity.current
+    val leftPad = with(density) { 8.dp.toPx() }
+    val rightPad = with(density) { 64.dp.toPx() }
+    val priceTopPad = with(density) { 10.dp.toPx() }
+    val priceBottomPad = with(density) { 4.dp.toPx() }
+    val volumeTopPad = with(density) { 4.dp.toPx() }
+    val volumeBottomPad = with(density) { 20.dp.toPx() }
+
+    val measurer = rememberTextMeasurer()
+    var priceSize by remember { mutableStateOf(IntSize.Zero) }
+    var volumeSize by remember { mutableStateOf(IntSize.Zero) }
+    val lastAnimated = rememberAnimatedNumber(target = bars.lastOrNull()?.c ?: 0.0)
+
+    val gridColor = Color(0x12FFFFFF)
+    val axisStyle = remember {
+        TextStyle(
+            color = CrimsonPalette.TextMuted,
+            fontSize = 8.5.sp,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+    val lastTagStyle = remember {
+        TextStyle(
+            color = CrimsonPalette.TextPrimary,
+            fontSize = 9.5.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+    val upColor = CrimsonPalette.Emerald
+    val downColor = CrimsonPalette.Crimson
+    val ghostUpColor = CrimsonPalette.Amber
+    val ghostDownColor = CrimsonPalette.Crimson
+
+    fun indexAt(size: IntSize, x: Float): Int {
+        if (bars.isEmpty() || size.width <= 0) return -1
+        val plotW = size.width - leftPad - rightPad
+        if (plotW <= 0f) return -1
+        val totalSlots = bars.size + ghostBars.size
+        val rel = ((x - leftPad) / plotW).coerceIn(0f, 0.9999f)
+        val idx = (rel * totalSlots).toInt()
+        return if (idx in bars.indices) idx else -1
+    }
+
+    // ------------------------------------------------------------------
+    // Accuracy readout (TradingView-style stat tile)
+    // ------------------------------------------------------------------
+    val accEvaluated = accuracyStats?.evaluated ?: 0
+    val accValue = if (accEvaluated > 0) {
+        String.format(Locale.US, "%.0f%%", accuracyStats?.directionHitRate ?: 0.0)
+    } else {
+        "—"
+    }
+    val accSub = if (accEvaluated > 0) {
+        "${String.format(Locale.US, "%.2f%%", accuracyStats?.maePct ?: 0.0)} MAE · $accEvaluated evaluated"
+    } else {
+        "collecting… (forecasts are scored as bars close)"
+    }
+    val accColor = if (accEvaluated > 0) CrimsonPalette.TextPrimary else CrimsonPalette.TextMuted
+
+    val accuracyText = if (accuracyStats != null && accuracyStats.evaluated > 0) {
+        String.format(
+            Locale.US,
+            "Kronos accuracy · %s %s: %.0f%% hit · %.2f%% MAE · %d evaluated",
+            accuracyStats.symbol.ifBlank { activeSymbol },
+            accuracyStats.timeframe.ifBlank { activeTf },
+            accuracyStats.directionHitRate,
+            accuracyStats.maePct,
+            accuracyStats.evaluated,
+        )
+    } else {
+        "Accuracy: collecting… (forecasts are scored as bars close)"
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header: symbol + live quote / spread
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = activeSymbol.ifBlank { "CHARTS" },
-                    style = MtType.titleMd.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = CrimsonPalette.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val sub = buildString {
-                    append(activeTf)
-                    if (bars.isNotEmpty()) append(" · ${bars.size} bars")
-                    if (inspectIdx >= 0) append(" · crosshair")
-                }
-                Text(
-                    text = sub,
-                    style = MtType.numericXs.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
-                    color = CrimsonPalette.TextMuted,
-                    maxLines = 1,
-                )
-            }
-            if (quote != null) {
-                Column(horizontalAlignment = Alignment.End) {
-                    val spread = quote.ask - quote.bid
-                    Text(
-                        text = "B ${chartFmt(quote.bid, digits)}  A ${chartFmt(quote.ask, digits)}",
-                        style = MtType.numericXs.copy(
-                            fontSize = 10.5.sp,
-                            lineHeight = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = CrimsonPalette.TextPrimary,
-                        maxLines = 1,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Box(
-                        modifier = Modifier
-                            .height(17.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(CrimsonPalette.Ink2)
-                            .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "SPREAD ${chartFmt(if (spread < 0) 0.0 else spread, digits)}",
-                            style = MtType.numericXs.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                            color = CrimsonPalette.TextSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Control row 1: symbol selector + timeframe chips
+        // ==================================================================
+        // Top toolbar (~56dp): symbol jump, timeframes, Kronos, auto, ACC
+        // ==================================================================
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(56.dp)
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            if (symbols.isNotEmpty()) {
-                symbols.forEach { sym ->
-                    val selected = sym.equals(activeSymbol, ignoreCase = true)
-                    ChartPill(
-                        text = sym,
-                        selected = selected,
-                        onClick = {
-                            ControlStore.setChartRequest(symbol = sym)
-                            crosshairIdx = -1
-                        },
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 3.dp)
-                        .width(1.dp)
-                        .height(16.dp)
-                        .background(CrimsonPalette.Hairline),
-                )
-            }
-            CHART_TIMEFRAMES.forEach { tf ->
-                ChartPill(
-                    text = tf,
-                    selected = tf == activeTf,
-                    onClick = {
+            // Symbol selector — quick symbol jump (scrollable pill rail)
+            FilterChipRow(
+                options = symbols.map { ChipOption(it, it) },
+                selected = setOf(activeSymbol),
+                onToggle = { sym ->
+                    ControlStore.setChartRequest(symbol = sym)
+                    crosshairIdx = -1
+                },
+                modifier = Modifier.width(120.dp).heightIn(min = 44.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            // Timeframe chips (M1…D1) as a compact segmented control
+            Box(
+                modifier = Modifier.width(190.dp).heightIn(min = 44.dp),
+            ) {
+                SegmentedControl(
+                    options = CHART_TIMEFRAMES,
+                    selected = activeTf,
+                    onSelect = { tf ->
                         ControlStore.setChartRequest(timeframe = tf)
                         crosshairIdx = -1
                     },
                 )
             }
-        }
-
-        // Control row 2: Kronos AI forecast + horizon
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(
-                text = "KRONOS",
-                style = MtType.labelEyebrow.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
-                color = if (kronosStale) CrimsonPalette.TextMuted else CrimsonPalette.TextSecondary,
-                maxLines = 1,
-            )
-            KronosActionButton(
-                label = "Forecast",
+            Spacer(modifier = Modifier.width(8.dp))
+            // Kronos forecast button
+            ForecastButton(
                 enabled = bars.isNotEmpty(),
                 loading = kronos.loading,
-                active = false,
+                active = kronosHasForecast,
                 onClick = {
                     KronosStore.requestForecast(
                         context = context.applicationContext,
@@ -306,67 +299,97 @@ fun ChartsScreen(
                     )
                 },
             )
-            KronosActionButton(
-                label = if (kronosAuto) "Auto ON" else "Auto OFF",
-                enabled = true,
-                loading = false,
-                active = kronosAuto,
-                onClick = { KronosStore.setAutoOnBarClose(!kronosAuto) },
-            )
-            KronosActionButton(
-                label = "Clear",
-                enabled = kronosHasForecast || kronos.error != null || kronos.loading,
-                loading = false,
-                active = false,
-                onClick = { KronosStore.clearForecast() },
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            // Auto-on-bar-close toggle
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 3.dp)
-                    .width(1.dp)
-                    .height(16.dp)
-                    .background(CrimsonPalette.Hairline),
-            )
-            Text(
-                text = "HORIZON",
-                style = MtType.labelEyebrow.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
-                color = CrimsonPalette.TextMuted,
-                maxLines = 1,
-            )
-            listOf(12, 24, 48).forEach { len ->
-                ChartPill(
-                    text = len.toString(),
-                    selected = len == kronosPredLen,
-                    onClick = { KronosStore.setPredLen(len) },
+                    .width(52.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (kronosAuto) CrimsonPalette.CrimsonSoft else CrimsonPalette.Ink2)
+                    .border(
+                        1.dp,
+                        if (kronosAuto) CrimsonPalette.Crimson else CrimsonPalette.Hairline,
+                        RoundedCornerShape(10.dp),
+                    )
+                    .pressScale(haptic = true, onClick = { KronosStore.setAutoOnBarClose(!kronosAuto) })
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "AUTO",
+                    style = MtType.labelChip.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = if (kronosAuto) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (kronosAuto) CrimsonPalette.Crimson else CrimsonPalette.TextSecondary,
+                    maxLines = 1,
                 )
             }
-            Text(
-                text = "bars",
-                style = MtType.numericXs.copy(fontSize = 9.sp),
-                color = CrimsonPalette.TextMuted,
-                maxLines = 1,
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            // Accuracy badge
+            Box(
+                modifier = Modifier
+                    .width(60.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CrimsonPalette.Ink2)
+                    .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(10.dp))
+                    .pressScale(haptic = false, onClick = { onShowMessage(accuracyText) })
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "ACC $accValue",
+                    style = MtType.numericXs.copy(fontSize = 9.5.sp),
+                    color = accColor,
+                    maxLines = 1,
+                )
+            }
         }
 
-        // Kronos badge / model / errors
-        if (kronosHasForecast || !kronos.error.isNullOrBlank()) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (kronosHasForecast) {
-                    val biasLabel = when (kronos.bias.lowercase(Locale.US)) {
-                        "bullish" -> "Bullish"
-                        "bearish" -> "Bearish"
-                        else -> "Neutral"
-                    }
-                    val pct = String.format(Locale.US, "%+.2f%%", kronos.expectedChangePct)
-                    val conf = (kronos.confidence.coerceIn(0.0, 1.0) * 100.0).roundToInt()
-                    val dim = if (kronosStale) 0.45f else 1f
+        // Hairline separator
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(CrimsonPalette.Hairline),
+        )
+
+        // ==================================================================
+        // Kronos accuracy stat tile
+        // ==================================================================
+        MetricTile(
+            label = "Kronos accuracy",
+            value = accValue,
+            sub = accSub,
+            valueColor = accColor,
+        )
+
+        // ==================================================================
+        // Kronos status card (forecast + bias + horizon + errors)
+        // ==================================================================
+        val kErr = kronos.error
+        if (kronosHasForecast || !kErr.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CrimsonPalette.Ink2)
+                    .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+            ) {
+                val biasLabel = when (kronos.bias.lowercase(Locale.US)) {
+                    "bullish" -> "Bullish"
+                    "bearish" -> "Bearish"
+                    else -> "Neutral"
+                }
+                val pct = String.format(Locale.US, "%+.2f%%", kronos.expectedChangePct)
+                val conf = (kronos.confidence.coerceIn(0.0, 1.0) * 100.0).roundToInt()
+                val dim = if (kronosStale) 0.45f else 1f
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(CrimsonPalette.Ink2)
-                            .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(9.dp))
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -376,26 +399,27 @@ fun ChartsScreen(
                                 .background(kronosBiasColor.copy(alpha = dim)),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Kronos: $biasLabel · $pct · $conf% conf",
-                            style = MtType.numericXs.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = kronosBiasColor.copy(alpha = dim),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (kronosStale) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "STALE",
-                                style = MtType.labelChip.copy(fontSize = 8.sp, lineHeight = 10.sp),
-                                color = CrimsonPalette.TextMuted,
+                                text = "Kronos: $biasLabel · $pct · $conf% conf",
+                                style = MtType.numericXs.copy(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = kronosBiasColor.copy(alpha = dim),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            if (kronosStale) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "STALE",
+                                    style = MtType.labelChip.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                                    color = CrimsonPalette.TextMuted,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(horizontalAlignment = Alignment.End) {
@@ -408,7 +432,7 @@ fun ChartsScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Box(
                                 modifier = Modifier
-                                    .width(54.dp)
+                                    .width(40.dp)
                                     .height(3.dp)
                                     .clip(CircleShape)
                                     .background(CrimsonPalette.Ink3),
@@ -425,6 +449,30 @@ fun ChartsScreen(
                                 }
                             }
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        if (!kErr.isNullOrBlank()) {
+                            OutlineButton(
+                                text = "Retry",
+                                onClick = {
+                                    KronosStore.requestForecast(
+                                        context = context.applicationContext,
+                                        symbol = activeSymbol,
+                                        timeframe = activeTf,
+                                        bars = bars,
+                                        predLen = kronosPredLen,
+                                    )
+                                },
+                                enabled = bars.isNotEmpty(),
+                                accent = CrimsonPalette.Crimson,
+                                height = 32.dp,
+                            )
+                        } else if (kronosHasForecast) {
+                            OutlineButton(
+                                text = "Clear",
+                                onClick = { KronosStore.clearForecast() },
+                                height = 32.dp,
+                            )
+                        }
                     }
                     Text(
                         text = "Model: ${kronos.model.ifBlank { "Kronos" }} · not financial advice" +
@@ -434,459 +482,477 @@ fun ChartsScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                val kErr = kronos.error
-                if (!kErr.isNullOrBlank()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Kronos: $kErr",
-                            style = MtType.bodySm.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
-                            color = CrimsonPalette.LossRed,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            text = "HORIZON",
+                            style = MtType.labelEyebrow.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
+                            color = CrimsonPalette.TextMuted,
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        FilterChipRow(
+                            options = listOf(
+                                ChipOption(12, "12"),
+                                ChipOption(24, "24"),
+                                ChipOption(48, "48"),
+                            ),
+                            selected = setOf(kronosPredLen),
+                            onToggle = { KronosStore.setPredLen(it) },
                             modifier = Modifier.weight(1f),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Retry",
-                            style = MtType.labelChip.copy(
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = if (bars.isNotEmpty()) CrimsonPalette.Crimson else CrimsonPalette.TextMuted,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(enabled = bars.isNotEmpty()) {
-                                    KronosStore.requestForecast(
-                                        context = context.applicationContext,
-                                        symbol = activeSymbol,
-                                        timeframe = activeTf,
-                                        bars = bars,
-                                        predLen = kronosPredLen,
-                                    )
-                                }
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                        )
                     }
                 }
             }
         }
 
-        // Accuracy strip
-        val accuracyText = if (accuracyStats != null && accuracyStats.evaluated > 0) {
-            String.format(
-                Locale.US,
-                "Kronos accuracy · %s %s: %.0f%% hit · %.2f%% MAE · %d evaluated",
-                accuracyStats.symbol.ifBlank { activeSymbol },
-                accuracyStats.timeframe.ifBlank { activeTf },
-                accuracyStats.directionHitRate,
-                accuracyStats.maePct,
-                accuracyStats.evaluated,
-            )
-        } else {
-            "Accuracy: collecting… (forecasts are scored as bars close)"
-        }
-        Text(
-            text = accuracyText,
-            style = MtType.numericXs.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
-            color = CrimsonPalette.TextMuted,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        // OHLCV readout
-        val readout = if (inspectBar != null) {
-            val d = chartFmtDigits(inspectBar.c, digits)
-            val ts = if (inspectBar.t > 0L) chartFmtTime(inspectBar.t) else "--"
-            "O ${chartFmt(inspectBar.o, d)}  H ${chartFmt(inspectBar.h, d)}  " +
-                "L ${chartFmt(inspectBar.l, d)}  C ${chartFmt(inspectBar.c, d)}  " +
-                "V ${inspectBar.v}  $ts"
-        } else ""
-        if (readout.isNotEmpty()) {
-            Text(
-                text = readout,
-                style = MtType.numericXs.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
-                color = CrimsonPalette.TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        // Chart canvas
-        val density = LocalDensity.current
-        val leftPad = with(density) { 8.dp.toPx() }
-        val rightPad = with(density) { 62.dp.toPx() }
-        val topPad = with(density) { 10.dp.toPx() }
-        val bottomPad = with(density) { 24.dp.toPx() }
-        val measurer = rememberTextMeasurer()
-        var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-        val gridColor = Color(0x12FFFFFF)
-        val axisStyle = remember {
-            TextStyle(
-                color = CrimsonPalette.TextMuted,
-                fontSize = 8.5.sp,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-        val lastTagStyle = remember {
-            TextStyle(
-                color = CrimsonPalette.TextPrimary,
-                fontSize = 9.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        val upColor = CrimsonPalette.Emerald
-        val downColor = CrimsonPalette.Crimson
-        val ghostUpColor = CrimsonPalette.Amber
-        val ghostDownColor = CrimsonPalette.Crimson
-
-        fun indexAt(x: Float): Int {
-            if (bars.isEmpty() || canvasSize.width <= 0) return -1
-            val plotW = canvasSize.width - leftPad - rightPad
-            if (plotW <= 0f) return -1
-            val totalSlots = bars.size + ghostBars.size
-            val rel = ((x - leftPad) / plotW).coerceIn(0f, 0.9999f)
-            val idx = (rel * totalSlots).toInt()
-            return if (idx in bars.indices) idx else -1
-        }
-
+        // ==================================================================
+        // Chart widget: price pane (~72%) + volume pane (~28%)
+        // ==================================================================
         Box(
             modifier = Modifier
-                .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF101013))
-                .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(12.dp)),
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0B0B0D))
+                .border(1.dp, CrimsonPalette.Hairline, RoundedCornerShape(10.dp)),
         ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { canvasSize = it }
-                    .pointerInput(bars.size, ghostBars.size, canvasSize) {
-                        detectTapGestures { pos -> crosshairIdx = indexAt(pos.x) }
-                    }
-                    .pointerInput(bars.size, ghostBars.size, canvasSize) {
-                        detectDragGestures(
-                            onDragStart = { pos -> crosshairIdx = indexAt(pos.x) },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                crosshairIdx = indexAt(change.position.x)
-                            },
-                        )
-                    },
-            ) {
-                val w = size.width
-                val h = size.height
-                val plotLeft = leftPad
-                val plotRight = w - rightPad
-                val plotTop = topPad
-                val plotBottom = h - bottomPad
-                val plotW = (plotRight - plotLeft).coerceAtLeast(1f)
-                val totalH = (plotBottom - plotTop).coerceAtLeast(1f)
-                val volH = totalH * 0.16f
-                val priceBottom = plotBottom - volH - 6f
-                val priceH = (priceBottom - plotTop).coerceAtLeast(1f)
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Price pane — swaps to a compact EmptyState card when there is no data.
+                SharedAxisContent(
+                    targetState = bars.isEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    content = { isEmpty ->
+                        if (isEmpty == true) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.72f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(modifier = Modifier.widthIn(max = 340.dp)) {
+                                    val emptySub = if (activeSymbol.isBlank()) {
+                                        "Select a broker symbol"
+                                    } else {
+                                        "$activeSymbol · $activeTf · " +
+                                            "${if (!ui.online) "offline" else "${chartReq.count} bars"}"
+                                    }
+                                    EmptyState(
+                                        title = "Waiting for EA data…",
+                                        subtitle = emptySub,
+                                    )
+                                }
+                            }
+                        } else {
+                            Canvas(
+                                modifier = Modifier
+                                    .weight(0.72f)
+                                    .fillMaxWidth()
+                                    .onSizeChanged { priceSize = it }
+                                    .pointerInput(bars.size, ghostBars.size, priceSize) {
+                                        detectTapGestures { pos ->
+                                            crosshairIdx = indexAt(priceSize, pos.x)
+                                        }
+                                        detectDragGestures(
+                                            onDragStart = { pos ->
+                                                crosshairIdx = indexAt(priceSize, pos.x)
+                                            },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                crosshairIdx = indexAt(priceSize, change.position.x)
+                                            },
+                                        )
+                                    },
+                            ) {
+                                val w = size.width
+                                val h = size.height
+                                val plotLeft = leftPad
+                                val plotRight = w - rightPad
+                                val plotTop = priceTopPad
+                                val plotBottom = h - priceBottomPad
+                                val plotW = (plotRight - plotLeft).coerceAtLeast(1f)
+                                val priceH = (plotBottom - plotTop).coerceAtLeast(1f)
+                                val totalSlots = bars.size + ghostBars.size
 
-                // grid + placeholder axis
-                if (bars.isEmpty()) {
-                    for (i in 0..4) {
-                        val y = plotTop + totalH * i / 4f
-                        drawLine(gridColor, Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = 1f)
-                    }
-                    for (i in 0..3) {
-                        val x = plotLeft + plotW * i / 3f
-                        drawLine(gridColor, Offset(x, plotTop), Offset(x, plotBottom), strokeWidth = 1f)
-                    }
-                    return@Canvas
-                }
+                                // min/max over realized bars, ghost forecast and confidence band
+                                var minP = Double.MAX_VALUE
+                                var maxP = -Double.MAX_VALUE
+                                for (b in bars) {
+                                    if (b.l < minP) minP = b.l
+                                    if (b.h > maxP) maxP = b.h
+                                }
+                                if (ghostBars.isNotEmpty()) {
+                                    for (b in ghostBars) {
+                                        if (b.l.isFinite() && b.l > 0.0 && b.l < minP) minP = b.l
+                                        if (b.h.isFinite() && b.h > 0.0 && b.h > maxP) maxP = b.h
+                                    }
+                                    for (p in kronosBand) {
+                                        if (p.lo.isFinite() && p.lo > 0.0 && p.lo < minP) minP = p.lo
+                                        if (p.hi.isFinite() && p.hi > 0.0 && p.hi > maxP) maxP = p.hi
+                                    }
+                                }
+                                if (!minP.isFinite() || !maxP.isFinite() || maxP <= minP) {
+                                    minP *= 0.999
+                                    maxP *= 1.001
+                                }
+                                val range = (maxP - minP).coerceAtLeast(1e-9)
+                                val pad = range * 0.06
+                                val lo = minP - pad
+                                val hi = maxP + pad
+                                val span = (hi - lo).coerceAtLeast(1e-9)
+                                fun yOf(price: Double): Float =
+                                    (plotBottom - ((price - lo) / span).toFloat() * priceH)
 
-                var minP = Double.MAX_VALUE
-                var maxP = -Double.MAX_VALUE
-                var maxV = 0L
-                for (b in bars) {
-                    if (b.l < minP) minP = b.l
-                    if (b.h > maxP) maxP = b.h
-                    if (b.v > maxV) maxV = b.v
-                }
-                if (ghostBars.isNotEmpty()) {
-                    for (b in ghostBars) {
-                        if (b.l.isFinite() && b.l > 0.0 && b.l < minP) minP = b.l
-                        if (b.h.isFinite() && b.h > 0.0 && b.h > maxP) maxP = b.h
-                    }
-                    for (p in kronosBand) {
-                        if (p.lo.isFinite() && p.lo > 0.0 && p.lo < minP) minP = p.lo
-                        if (p.hi.isFinite() && p.hi > 0.0 && p.hi > maxP) maxP = p.hi
-                    }
-                }
-                if (!minP.isFinite() || !maxP.isFinite() || maxP <= minP) {
-                    minP *= 0.999
-                    maxP *= 1.001
-                }
-                val range = (maxP - minP).coerceAtLeast(1e-9)
-                val pad = range * 0.06
-                val lo = minP - pad
-                val hi = maxP + pad
-                val span = (hi - lo).coerceAtLeast(1e-9)
-                fun yOf(price: Double): Float =
-                    (priceBottom - ((price - lo) / span).toFloat() * priceH)
+                                // horizontal grid + right price scale labels
+                                for (i in 0..4) {
+                                    val y = plotTop + priceH * i / 4f
+                                    drawLine(
+                                        gridColor,
+                                        Offset(plotLeft, y),
+                                        Offset(plotRight, y),
+                                        strokeWidth = 1f,
+                                    )
+                                    val price = hi - span * i / 4.0
+                                    drawText(
+                                        textMeasurer = measurer,
+                                        text = chartFmt(price, digits),
+                                        topLeft = Offset(
+                                            plotRight + 5f,
+                                            (y - 6f).coerceIn(0f, h - 12f),
+                                        ),
+                                        style = axisStyle,
+                                    )
+                                }
+                                // vertical grid lines (time labels live on the bottom scale)
+                                val step = if (totalSlots > 4) totalSlots / 4 else 1
+                                for (i in 0 until totalSlots step step) {
+                                    val x = plotLeft + (i + 0.5f) / totalSlots * plotW
+                                    drawLine(
+                                        gridColor,
+                                        Offset(x, plotTop),
+                                        Offset(x, plotBottom),
+                                        strokeWidth = 1f,
+                                    )
+                                }
 
-                // horizontal grid + price labels
-                for (i in 0..4) {
-                    val y = plotTop + priceH * i / 4f
-                    drawLine(gridColor, Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = 1f)
-                    val price = hi - span * i / 4.0
-                    drawText(
-                        textMeasurer = measurer,
-                        text = chartFmt(price, digits),
-                        topLeft = Offset(plotRight + 5f, (y - 6f).coerceIn(0f, h - 12f)),
-                        style = axisStyle,
-                    )
-                }
-                // vertical grid + time labels (historical bars + forecast slots)
-                val totalSlots = bars.size + ghostBars.size
-                val step = if (totalSlots > 4) totalSlots / 4 else 1
-                for (i in 0 until totalSlots step step) {
-                    val x = plotLeft + (i + 0.5f) / totalSlots * plotW
-                    drawLine(gridColor, Offset(x, plotTop), Offset(x, plotBottom), strokeWidth = 1f)
-                    val ts = when {
-                        i < bars.size -> bars[i].t
-                        i - bars.size < ghostBars.size -> ghostBars[i - bars.size].t
-                        else -> 0L
-                    }
-                    val label = chartFmtTime(ts)
-                    drawText(
-                        textMeasurer = measurer,
-                        text = label,
-                        topLeft = Offset(
-                            (x - 18f).coerceIn(plotLeft, (plotRight - 44f).coerceAtLeast(plotLeft)),
-                            plotBottom + 5f,
-                        ),
-                        style = axisStyle,
-                    )
-                }
-                // volume separator
-                drawLine(gridColor, Offset(plotLeft, priceBottom + 4f), Offset(plotRight, priceBottom + 4f), strokeWidth = 1f)
+                                val slot = plotW / totalSlots
+                                val bodyW = (slot * 0.62f).coerceIn(1f, 14f)
 
-                val slot = plotW / totalSlots
-                val bodyW = (slot * 0.62f).coerceIn(1f, 14f)
-                val volTop = priceBottom + 6f
-                val volDrawH = (plotBottom - volTop).coerceAtLeast(1f)
+                                // realized OHLCV candles: jade up / vermilion down
+                                for (i in bars.indices) {
+                                    val b = bars[i]
+                                    val cx = plotLeft + (i + 0.5f) * slot
+                                    val color = if (b.c >= b.o) upColor else downColor
+                                    // wick
+                                    if (slot >= 2f) {
+                                        drawLine(
+                                            color = color,
+                                            start = Offset(cx, yOf(b.h)),
+                                            end = Offset(cx, yOf(b.l)),
+                                            strokeWidth = (slot * 0.14f).coerceIn(1f, 2f),
+                                            cap = StrokeCap.Round,
+                                        )
+                                    }
+                                    // body
+                                    val yO = yOf(b.o)
+                                    val yC = yOf(b.c)
+                                    val top = minOf(yO, yC)
+                                    val bot = maxOf(yO, yC)
+                                    val bodyH = (bot - top).coerceAtLeast(1f)
+                                    drawRect(
+                                        color = color,
+                                        topLeft = Offset(cx - bodyW * 0.5f, top),
+                                        size = Size(bodyW, bodyH),
+                                    )
+                                }
 
-                for (i in bars.indices) {
-                    val b = bars[i]
-                    val cx = plotLeft + (i + 0.5f) * slot
-                    val color = if (b.c >= b.o) upColor else downColor
-                    // wick
-                    if (slot >= 2f) {
-                        drawLine(
-                            color = color,
-                            start = Offset(cx, yOf(b.h)),
-                            end = Offset(cx, yOf(b.l)),
-                            strokeWidth = (slot * 0.14f).coerceIn(1f, 2f),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                    // body
-                    val yO = yOf(b.o)
-                    val yC = yOf(b.c)
-                    val top = minOf(yO, yC)
-                    val bot = maxOf(yO, yC)
-                    val bodyH = (bot - top).coerceAtLeast(1f)
-                    drawRect(
-                        color = color,
-                        topLeft = Offset(cx - bodyW * 0.5f, top),
-                        size = Size(bodyW, bodyH),
-                    )
-                    // volume
-                    if (maxV > 0L && b.v > 0L) {
-                        val vh = (b.v.toFloat() / maxV.toFloat()) * volDrawH
-                        drawRect(
-                            color = color.copy(alpha = 0.35f),
-                            topLeft = Offset(cx - bodyW * 0.5f, plotBottom - vh),
-                            size = Size(bodyW, vh),
-                        )
-                    }
-                }
+                                // Kronos forecast overlay: confidence cone + ghost candles
+                                if (ghostBars.isNotEmpty()) {
+                                    val dim = if (kronosStale) 0.3f else 1f
+                                    val ghostAlpha = 0.62f * dim
+                                    // divider between realized bars and forecast region
+                                    val divX = plotLeft + bars.size * slot
+                                    drawLine(
+                                        color = Color(0x33FFFFFF),
+                                        start = Offset(divX, plotTop),
+                                        end = Offset(divX, plotBottom),
+                                        strokeWidth = 1f,
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f), 0f),
+                                    )
+                                    // confidence cone (p10..p90 close band) — amber, 12% alpha
+                                    val bandIndexByT = HashMap<Long, Int>(ghostBars.size * 2)
+                                    for (gi in ghostBars.indices) bandIndexByT[ghostBars[gi].t] = gi
+                                    val bandPts = ArrayList<Triple<Float, Float, Float>>(kronosBand.size)
+                                    for ((bi, p) in kronosBand.withIndex()) {
+                                        if (!p.lo.isFinite() || !p.hi.isFinite() || p.lo <= 0.0 || p.hi <= 0.0) continue
+                                        val gi = bandIndexByT[p.t] ?: bi.takeIf { it in ghostBars.indices } ?: continue
+                                        val x = plotLeft + (bars.size + gi + 0.5f) * slot
+                                        bandPts.add(Triple(x, yOf(p.hi), yOf(p.lo)))
+                                    }
+                                    if (bandPts.size >= 2) {
+                                        val cone = Path()
+                                        cone.moveTo(bandPts.first().first, bandPts.first().second)
+                                        for (k in 1 until bandPts.size) cone.lineTo(bandPts[k].first, bandPts[k].second)
+                                        for (k in bandPts.indices.reversed()) cone.lineTo(bandPts[k].first, bandPts[k].third)
+                                        cone.close()
+                                        drawPath(
+                                            path = cone,
+                                            color = CrimsonPalette.Amber.copy(alpha = 0.12f * dim),
+                                        )
+                                        val hiLine = Path()
+                                        hiLine.moveTo(bandPts.first().first, bandPts.first().second)
+                                        for (k in 1 until bandPts.size) hiLine.lineTo(bandPts[k].first, bandPts[k].second)
+                                        drawPath(
+                                            path = hiLine,
+                                            color = CrimsonPalette.Amber.copy(alpha = 0.40f * dim),
+                                            style = Stroke(width = 1f),
+                                        )
+                                        val loLine = Path()
+                                        loLine.moveTo(bandPts.first().first, bandPts.first().third)
+                                        for (k in 1 until bandPts.size) loLine.lineTo(bandPts[k].first, bandPts[k].third)
+                                        drawPath(
+                                            path = loLine,
+                                            color = CrimsonPalette.Amber.copy(alpha = 0.40f * dim),
+                                            style = Stroke(width = 1f),
+                                        )
+                                    }
+                                    // ghost forecast candles — amber (up) / vermilion (down), dashed
+                                    val ghostDash = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
+                                    for (j in ghostBars.indices) {
+                                        val b = ghostBars[j]
+                                        if (!b.o.isFinite() || !b.h.isFinite() || !b.l.isFinite() || !b.c.isFinite()) continue
+                                        val cx = plotLeft + (bars.size + j + 0.5f) * slot
+                                        val up = b.c >= b.o
+                                        val base = if (up) ghostUpColor else ghostDownColor
+                                        if (slot >= 2f) {
+                                            drawLine(
+                                                color = base.copy(alpha = ghostAlpha * 0.85f),
+                                                start = Offset(cx, yOf(b.h)),
+                                                end = Offset(cx, yOf(b.l)),
+                                                strokeWidth = (slot * 0.12f).coerceIn(1f, 1.6f),
+                                                pathEffect = ghostDash,
+                                                cap = StrokeCap.Round,
+                                            )
+                                        }
+                                        val top = minOf(yOf(b.o), yOf(b.c))
+                                        val bot = maxOf(yOf(b.o), yOf(b.c))
+                                        val bodyH = (bot - top).coerceAtLeast(1f)
+                                        drawRect(
+                                            color = base.copy(alpha = ghostAlpha * 0.28f),
+                                            topLeft = Offset(cx - bodyW * 0.5f, top),
+                                            size = Size(bodyW, bodyH),
+                                        )
+                                        drawRect(
+                                            color = base.copy(alpha = ghostAlpha),
+                                            topLeft = Offset(cx - bodyW * 0.5f, top),
+                                            size = Size(bodyW, bodyH),
+                                            style = Stroke(width = 1f, pathEffect = ghostDash),
+                                        )
+                                    }
+                                }
 
-                // Kronos forecast overlay: confidence cone + ghost candles
-                if (ghostBars.isNotEmpty()) {
-                    val dim = if (kronosStale) 0.3f else 1f
-                    val ghostAlpha = 0.62f * dim
-                    // divider between realized bars and forecast region
-                    val divX = plotLeft + bars.size * slot
-                    drawLine(
-                        color = Color(0x33FFFFFF),
-                        start = Offset(divX, plotTop),
-                        end = Offset(divX, plotBottom),
-                        strokeWidth = 1f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f), 0f),
-                    )
-                    // confidence cone (p10..p90 close band) — amber, 12% alpha
-                    val bandIndexByT = HashMap<Long, Int>(ghostBars.size * 2)
-                    for (gi in ghostBars.indices) bandIndexByT[ghostBars[gi].t] = gi
-                    val bandPts = ArrayList<Triple<Float, Float, Float>>(kronosBand.size)
-                    for ((bi, p) in kronosBand.withIndex()) {
-                        if (!p.lo.isFinite() || !p.hi.isFinite() || p.lo <= 0.0 || p.hi <= 0.0) continue
-                        val gi = bandIndexByT[p.t] ?: bi.takeIf { it in ghostBars.indices } ?: continue
-                        val x = plotLeft + (bars.size + gi + 0.5f) * slot
-                        bandPts.add(Triple(x, yOf(p.hi), yOf(p.lo)))
+                                // last price line + current price tag (animated value)
+                                val last = bars.last()
+                                val lastY = yOf(lastAnimated)
+                                val lastColor = if (last.c >= last.o) upColor else downColor
+                                drawLine(
+                                    color = lastColor.copy(alpha = 0.65f),
+                                    start = Offset(plotLeft, lastY),
+                                    end = Offset(plotRight, lastY),
+                                    strokeWidth = 1f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f),
+                                )
+                                val tagH = 15f
+                                val tagY = (lastY - tagH / 2f).coerceIn(0f, h - tagH)
+                                drawRoundRect(
+                                    color = lastColor,
+                                    topLeft = Offset(plotRight + 2f, tagY),
+                                    size = Size(w - plotRight - 4f, tagH),
+                                    cornerRadius = CornerRadius(3f, 3f),
+                                )
+                                drawText(
+                                    textMeasurer = measurer,
+                                    text = chartFmt(lastAnimated, digits),
+                                    topLeft = Offset(plotRight + 5f, tagY + 1.5f),
+                                    style = lastTagStyle,
+                                )
+                                // forecast terminal price tag
+                                if (ghostBars.isNotEmpty()) {
+                                    val fLast = ghostBars.last()
+                                    val fY = yOf(fLast.c)
+                                    drawLine(
+                                        color = kronosBiasColor.copy(alpha = 0.55f),
+                                        start = Offset(plotLeft, fY),
+                                        end = Offset(plotRight, fY),
+                                        strokeWidth = 1f,
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 4f), 0f),
+                                    )
+                                    val fTagH = 15f
+                                    var fTagY = (fY - fTagH / 2f).coerceIn(0f, h - fTagH)
+                                    if (abs(fTagY - tagY) < tagH + 1f) {
+                                        fTagY = if (tagY < h * 0.5f) (tagY + tagH + 2f).coerceAtMost(h - fTagH)
+                                        else (tagY - fTagH - 2f).coerceAtLeast(0f)
+                                    }
+                                    drawRoundRect(
+                                        color = kronosBiasColor.copy(alpha = 0.9f),
+                                        topLeft = Offset(plotRight + 2f, fTagY),
+                                        size = Size(w - plotRight - 4f, fTagH),
+                                        cornerRadius = CornerRadius(3f, 3f),
+                                    )
+                                    drawText(
+                                        textMeasurer = measurer,
+                                        text = chartFmt(fLast.c, digits),
+                                        topLeft = Offset(plotRight + 5f, fTagY + 1.5f),
+                                        style = lastTagStyle,
+                                    )
+                                }
+
+                                // full crosshair + OHLCV readout tooltip near the cursor
+                                if (inspectIdx in bars.indices) {
+                                    val b = bars[inspectIdx]
+                                    val cx = plotLeft + (inspectIdx + 0.5f) * slot
+                                    val cy = yOf(b.c)
+                                    val cross = Color(0xAAFFFFFF)
+                                    val dash = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
+                                    drawLine(
+                                        cross,
+                                        Offset(cx, plotTop),
+                                        Offset(cx, plotBottom),
+                                        strokeWidth = 1f,
+                                        pathEffect = dash,
+                                    )
+                                    drawLine(
+                                        cross,
+                                        Offset(plotLeft, cy),
+                                        Offset(plotRight, cy),
+                                        strokeWidth = 1f,
+                                        pathEffect = dash,
+                                    )
+                                    drawCircle(
+                                        cross,
+                                        radius = 3.5f,
+                                        center = Offset(cx, cy),
+                                        style = Stroke(width = 1.5f),
+                                    )
+
+                                    val d = chartFmtDigits(b.c, digits)
+                                    val timeStr = chartFmtTime(b.t)
+                                    val ohlcvStr =
+                                        "O ${chartFmt(b.o, d)}  H ${chartFmt(b.h, d)}  L ${chartFmt(b.l, d)}  " +
+                                            "C ${chartFmt(b.c, d)}  V ${b.v}"
+                                    val tipStyle = MtType.numericXs.copy(fontSize = 9.5.sp, lineHeight = 13.sp)
+                                    val tipW = maxOf(
+                                        measurer.measure(timeStr, tipStyle).size.width,
+                                        measurer.measure(ohlcvStr, tipStyle).size.width,
+                                    ) + 16f
+                                    val lineHeightPx = with(density) { 13.sp.toPx() }
+                                    val tipH = 2f * lineHeightPx + 12f
+                                    var tipX = (cx + 12f).coerceAtMost(w - tipW - 4f).coerceAtLeast(4f)
+                                    var tipY = (cy - tipH / 2f).coerceIn(4f, h - tipH - 4f)
+                                    drawRoundRect(
+                                        color = CrimsonPalette.Ink2,
+                                        topLeft = Offset(tipX, tipY),
+                                        size = Size(tipW, tipH),
+                                        cornerRadius = CornerRadius(8f, 8f),
+                                    )
+                                    drawText(
+                                        textMeasurer = measurer,
+                                        text = timeStr,
+                                        topLeft = Offset(tipX + 8f, tipY + 6f),
+                                        style = tipStyle.copy(color = CrimsonPalette.TextMuted),
+                                    )
+                                    drawText(
+                                        textMeasurer = measurer,
+                                        text = ohlcvStr,
+                                        topLeft = Offset(tipX + 8f, tipY + 6f + lineHeightPx),
+                                        style = tipStyle.copy(color = CrimsonPalette.TextPrimary),
+                                    )
+                                }
+                            }
+                        }
                     }
-                    if (bandPts.size >= 2) {
-                        val cone = Path()
-                        cone.moveTo(bandPts.first().first, bandPts.first().second)
-                        for (k in 1 until bandPts.size) cone.lineTo(bandPts[k].first, bandPts[k].second)
-                        for (k in bandPts.indices.reversed()) cone.lineTo(bandPts[k].first, bandPts[k].third)
-                        cone.close()
-                        drawPath(
-                            path = cone,
-                            color = CrimsonPalette.Amber.copy(alpha = 0.12f * dim),
-                        )
-                        val hiLine = Path()
-                        hiLine.moveTo(bandPts.first().first, bandPts.first().second)
-                        for (k in 1 until bandPts.size) hiLine.lineTo(bandPts[k].first, bandPts[k].second)
-                        drawPath(
-                            path = hiLine,
-                            color = CrimsonPalette.Amber.copy(alpha = 0.40f * dim),
-                            style = Stroke(width = 1f),
-                        )
-                        val loLine = Path()
-                        loLine.moveTo(bandPts.first().first, bandPts.first().third)
-                        for (k in 1 until bandPts.size) loLine.lineTo(bandPts[k].first, bandPts[k].third)
-                        drawPath(
-                            path = loLine,
-                            color = CrimsonPalette.Amber.copy(alpha = 0.40f * dim),
-                            style = Stroke(width = 1f),
-                        )
+                )
+                // One-pixel pane separator
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(CrimsonPalette.Hairline),
+                )
+                // Volume pane: volume bars + bottom time scale + crosshair vertical line
+                Canvas(
+                    modifier = Modifier
+                        .weight(0.28f)
+                        .fillMaxWidth()
+                        .onSizeChanged { volumeSize = it },
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val plotLeft = leftPad
+                    val plotRight = w - rightPad
+                    val plotTop = volumeTopPad
+                    val plotBottom = h - volumeBottomPad
+                    if (bars.isEmpty()) return@Canvas
+                    val totalSlots = bars.size + ghostBars.size
+                    val plotW = (plotRight - plotLeft).coerceAtLeast(1f)
+                    val slot = plotW / totalSlots
+                    val bodyW = (slot * 0.62f).coerceIn(1f, 14f)
+                    var maxV = 0L
+                    for (b in bars) {
+                        if (b.v > maxV) maxV = b.v
                     }
-                    // ghost forecast candles — amber (up) / vermilion (down), dashed
-                    val ghostDash = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
-                    for (j in ghostBars.indices) {
-                        val b = ghostBars[j]
-                        if (!b.o.isFinite() || !b.h.isFinite() || !b.l.isFinite() || !b.c.isFinite()) continue
-                        val cx = plotLeft + (bars.size + j + 0.5f) * slot
-                        val up = b.c >= b.o
-                        val base = if (up) ghostUpColor else ghostDownColor
-                        if (slot >= 2f) {
-                            drawLine(
-                                color = base.copy(alpha = ghostAlpha * 0.85f),
-                                start = Offset(cx, yOf(b.h)),
-                                end = Offset(cx, yOf(b.l)),
-                                strokeWidth = (slot * 0.12f).coerceIn(1f, 1.6f),
-                                pathEffect = ghostDash,
-                                cap = StrokeCap.Round,
+                    val volDrawH = (plotBottom - plotTop).coerceAtLeast(1f)
+                    // volume bars
+                    for (i in bars.indices) {
+                        val b = bars[i]
+                        val cx = plotLeft + (i + 0.5f) * slot
+                        val color = if (b.c >= b.o) upColor else downColor
+                        if (maxV > 0L && b.v > 0L) {
+                            val vh = (b.v.toFloat() / maxV.toFloat()) * volDrawH
+                            drawRect(
+                                color = color.copy(alpha = 0.3f),
+                                topLeft = Offset(cx - bodyW * 0.5f, plotBottom - vh),
+                                size = Size(bodyW, vh),
                             )
                         }
-                        val top = minOf(yOf(b.o), yOf(b.c))
-                        val bot = maxOf(yOf(b.o), yOf(b.c))
-                        val bodyH = (bot - top).coerceAtLeast(1f)
-                        drawRect(
-                            color = base.copy(alpha = ghostAlpha * 0.28f),
-                            topLeft = Offset(cx - bodyW * 0.5f, top),
-                            size = Size(bodyW, bodyH),
-                        )
-                        drawRect(
-                            color = base.copy(alpha = ghostAlpha),
-                            topLeft = Offset(cx - bodyW * 0.5f, top),
-                            size = Size(bodyW, bodyH),
-                            style = Stroke(width = 1f, pathEffect = ghostDash),
+                    }
+                    // bottom time scale labels
+                    val step = if (totalSlots > 4) totalSlots / 4 else 1
+                    for (i in 0 until totalSlots step step) {
+                        val x = plotLeft + (i + 0.5f) / totalSlots * plotW
+                        val ts = when {
+                            i < bars.size -> bars[i].t
+                            i - bars.size < ghostBars.size -> ghostBars[i - bars.size].t
+                            else -> 0L
+                        }
+                        val label = chartFmtTime(ts)
+                        if (label.isNotEmpty()) {
+                            drawText(
+                                textMeasurer = measurer,
+                                text = label,
+                                topLeft = Offset(
+                                    (x - 18f).coerceIn(plotLeft, (plotRight - 44f).coerceAtLeast(plotLeft)),
+                                    plotBottom + 5f,
+                                ),
+                                style = axisStyle,
+                            )
+                        }
+                    }
+                    // crosshair vertical line through the volume pane
+                    if (inspectIdx in bars.indices) {
+                        val cx = plotLeft + (inspectIdx + 0.5f) * slot
+                        val cross = Color(0xAAFFFFFF)
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
+                        drawLine(
+                            cross,
+                            Offset(cx, plotTop),
+                            Offset(cx, plotBottom),
+                            strokeWidth = 1f,
+                            pathEffect = dash,
                         )
                     }
-                }
-
-                // last price line + tag
-                val last = bars.last()
-                val lastY = yOf(last.c)
-                val lastColor = if (last.c >= last.o) upColor else downColor
-                drawLine(
-                    color = lastColor.copy(alpha = 0.65f),
-                    start = Offset(plotLeft, lastY),
-                    end = Offset(plotRight, lastY),
-                    strokeWidth = 1f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f),
-                )
-                val tagH = 15f
-                val tagY = (lastY - tagH / 2f).coerceIn(0f, h - tagH)
-                drawRoundRect(
-                    color = lastColor,
-                    topLeft = Offset(plotRight + 2f, tagY),
-                    size = Size(w - plotRight - 4f, tagH),
-                    cornerRadius = CornerRadius(3f, 3f),
-                )
-                drawText(
-                    textMeasurer = measurer,
-                    text = chartFmt(last.c, digits),
-                    topLeft = Offset(plotRight + 5f, tagY + 1.5f),
-                    style = lastTagStyle,
-                )
-                // forecast terminal price tag
-                if (ghostBars.isNotEmpty()) {
-                    val fLast = ghostBars.last()
-                    val fY = yOf(fLast.c)
-                    drawLine(
-                        color = kronosBiasColor.copy(alpha = 0.55f),
-                        start = Offset(plotLeft, fY),
-                        end = Offset(plotRight, fY),
-                        strokeWidth = 1f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 4f), 0f),
-                    )
-                    val fTagH = 15f
-                    var fTagY = (fY - fTagH / 2f).coerceIn(0f, h - fTagH)
-                    if (abs(fTagY - tagY) < tagH + 1f) {
-                        fTagY = if (tagY < h * 0.5f) (tagY + tagH + 2f).coerceAtMost(h - fTagH)
-                        else (tagY - fTagH - 2f).coerceAtLeast(0f)
-                    }
-                    drawRoundRect(
-                        color = kronosBiasColor.copy(alpha = 0.9f),
-                        topLeft = Offset(plotRight + 2f, fTagY),
-                        size = Size(w - plotRight - 4f, fTagH),
-                        cornerRadius = CornerRadius(3f, 3f),
-                    )
-                    drawText(
-                        textMeasurer = measurer,
-                        text = chartFmt(fLast.c, digits),
-                        topLeft = Offset(plotRight + 5f, fTagY + 1.5f),
-                        style = lastTagStyle,
-                    )
-                }
-
-                // crosshair
-                if (inspectIdx in bars.indices) {
-                    val b = bars[inspectIdx]
-                    val cx = plotLeft + (inspectIdx + 0.5f) * slot
-                    val cy = yOf(b.c)
-                    val cross = Color(0xAAFFFFFF)
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
-                    drawLine(cross, Offset(cx, plotTop), Offset(cx, plotBottom), strokeWidth = 1f, pathEffect = dash)
-                    drawLine(cross, Offset(plotLeft, cy), Offset(plotRight, cy), strokeWidth = 1f, pathEffect = dash)
-                    drawCircle(cross, radius = 3.5f, center = Offset(cx, cy), style = Stroke(width = 1.5f))
-                }
-            }
-
-            if (bars.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "Waiting for EA data…",
-                        style = MtType.bodyMd.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                        color = CrimsonPalette.TextSecondary,
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = if (activeSymbol.isBlank()) "Select a broker symbol" else "${activeSymbol} · ${activeTf} · ${chartReq.count} bars",
-                        style = MtType.numericXs.copy(fontSize = 9.5.sp),
-                        color = CrimsonPalette.TextMuted,
-                    )
                 }
             }
         }
@@ -894,8 +960,7 @@ fun ChartsScreen(
 }
 
 @Composable
-private fun KronosActionButton(
-    label: String,
+private fun ForecastButton(
     enabled: Boolean,
     loading: Boolean,
     active: Boolean,
@@ -903,7 +968,7 @@ private fun KronosActionButton(
 ) {
     val bg = when {
         !enabled -> CrimsonPalette.Ink2.copy(alpha = 0.5f)
-        active -> CrimsonPalette.Crimson.copy(alpha = 0.16f)
+        active -> CrimsonPalette.CrimsonSoft
         else -> CrimsonPalette.Ink2
     }
     val border = when {
@@ -918,34 +983,30 @@ private fun KronosActionButton(
     }
     Box(
         modifier = Modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(7.dp))
+            .width(70.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(7.dp))
-            .pressScale(haptic = false, onClick = onClick)
-            .padding(horizontal = 9.dp),
+            .border(1.dp, border, RoundedCornerShape(10.dp))
+            .pressScale(haptic = true, onClick = onClick)
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (loading) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (loading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(10.dp),
-                    color = CrimsonPalette.Ember,
+                    modifier = Modifier.size(14.dp),
+                    color = CrimsonPalette.Crimson,
                     strokeWidth = 1.4.dp,
                 )
-                Text(
-                    text = label,
-                    style = MtType.labelChip.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Medium),
-                    color = fg,
-                    maxLines = 1,
-                )
+                Spacer(modifier = Modifier.width(6.dp))
             }
-        } else {
             Text(
-                text = label,
+                text = "Kronos",
                 style = MtType.labelChip.copy(
                     fontSize = 9.5.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
@@ -954,38 +1015,6 @@ private fun KronosActionButton(
                 maxLines = 1,
             )
         }
-    }
-}
-
-@Composable
-private fun ChartPill(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val bg = if (selected) CrimsonPalette.Ink3 else CrimsonPalette.Ink2
-    val border = if (selected) CrimsonPalette.Crimson.copy(alpha = 0.55f) else CrimsonPalette.Hairline
-    val fg = if (selected) CrimsonPalette.Crimson else CrimsonPalette.TextSecondary
-    Box(
-        modifier = Modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(7.dp))
-            .pressScale(haptic = false, onClick = onClick)
-            .padding(horizontal = 9.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MtType.numericXs.copy(
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = fg,
-            maxLines = 1,
-        )
     }
 }
 

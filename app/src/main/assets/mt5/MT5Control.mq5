@@ -67,6 +67,7 @@ input int             InpPushSeconds      = 1;             // Push/poll interval
 input bool            InpEnableTrading    = true;          // false = report and poll only
 input bool            InpKronosBias        = false;         // Require Kronos AI forecast filter on new entries
 input double          InpKronosMinConfidence = 55.0;       // Min Kronos confidence (%) for entries
+input int             InpHistoryBars       = 500;          // OHLCV history bars exposed via /api/state (CopyRates)
 
 //--- globals --------------------------------------------------------
 CTrade   g_trade;
@@ -1484,7 +1485,8 @@ string BuildStateJson()
 
    //--- chart meta + bars (last g_chart_count bars of requested symbol/timeframe)
    s += BuildBarsJson();
-
+   //--- dedicated broker OHLCV history (CopyRates on _Symbol/_Period, independent of chart request)
+   s += BuildOhlcvHistoryJson();
    //--- history (last 25 closed deals)
    s += BuildHistoryJson();
 
@@ -2343,6 +2345,54 @@ string BuildQuotesJson()
    out += "]";
    return(out);
 }
+
+//+------------------------------------------------------------------+
+//| Dedicated broker OHLCV history (CopyRates on _Symbol/_Period)    |
+//| Independent of the chart request; fed to /api/state as           |
+//| "ohlcv_history" so the bridge can serve GET /api/history.        |
+//| NOTE: MQL5 cannot be compiled locally — requires on-device       |
+//| compile via MetaEditor / EA re-verification.                     |
+//+------------------------------------------------------------------+
+string BuildOhlcvHistoryJson()
+{
+   int count = InpHistoryBars;
+   if(count < 1)   count = 1;
+   if(count > 2000) count = 2000;
+
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   if(digits <= 0 || digits > 10)
+      digits = g_digits;
+   if(digits <= 0 || digits > 10)
+      digits = 5;
+
+   MqlRates rates[];
+   ArraySetAsSeries(rates, false);
+   int copied = CopyRates(_Symbol, _Period, 0, count, rates);
+
+   string out = ",\"ohlcv_history\":{";
+   out += "\"symbol\":\"" + Escape(_Symbol) + "\"";
+   out += ",\"timeframe\":\"" + TimeframeLabel(_Period) + "\"";
+   out += ",\"count\":" + IntegerToString(count) + "}";
+   out += ",\"ohlcv_bars\":[";
+   if(copied > 0)
+   {
+      for(int i = 0; i < copied; i++)
+      {
+         if(i > 0) out += ",";
+         out += "{";
+         out += "\"t\":" + IntegerToString(ServerToEpochMs(rates[i].time));
+         out += ",\"o\":" + Num(rates[i].open, digits);
+         out += ",\"h\":" + Num(rates[i].high, digits);
+         out += ",\"l\":" + Num(rates[i].low, digits);
+         out += ",\"c\":" + Num(rates[i].close, digits);
+         out += ",\"v\":" + IntegerToString((long)rates[i].tick_volume);
+         out += "}";
+      }
+   }
+   out += "]";
+   return(out);
+}
+
 
 
 string BuildBarsJson()

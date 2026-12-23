@@ -938,12 +938,10 @@ fun QuickActionSheet(
     val running = phase == BotPhase.RUNNING || phase == BotPhase.STARTING || phase == BotPhase.ATTACHING
 
     val tabs = listOf(
-        NavTab.DESK to "Desk",
-        NavTab.MARKET to "Market",
         NavTab.CHARTS to "Charts",
         NavTab.BOTS to "Bots",
-        NavTab.JOBS to "Jobs",
-        NavTab.SETUP to "Setup",
+        NavTab.KRONOS to "Kronos",
+        NavTab.PROFILE to "Profile",
     )
     val filteredTabs = remember(query) {
         val q = query.trim()
@@ -1046,12 +1044,10 @@ fun QuickActionSheet(
                             title = label,
                             leading = {
                                 when (tab) {
-                                    NavTab.DESK -> DeskGridIcon(color = CrimsonPalette.TextSecondary, size = 16.dp)
-                                    NavTab.MARKET -> MarketChartIcon(color = CrimsonPalette.TextSecondary, size = 16.dp)
                                     NavTab.CHARTS -> ChartsCandlesIcon(color = CrimsonPalette.TextSecondary, size = 16.dp)
                                     NavTab.BOTS -> BotIcon(color = CrimsonPalette.TextSecondary, size = 16.dp)
-                                    NavTab.JOBS -> JobsDocIcon(color = CrimsonPalette.TextSecondary, size = 16.dp)
-                                    NavTab.SETUP -> SetupChecklistIcon(color = CrimsonPalette.TextSecondary, size = 16.dp)
+                                    NavTab.KRONOS -> BoltIcon(color = CrimsonPalette.TextSecondary, size = 16.dp)
+                                    NavTab.PROFILE -> PowerIcon(color = CrimsonPalette.TextSecondary, size = 16.dp)
                                 }
                             },
                             onClick = {

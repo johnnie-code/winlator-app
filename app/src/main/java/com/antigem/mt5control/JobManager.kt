@@ -1,6 +1,7 @@
 package com.antigem.mt5control
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 
 enum class JobType(val wire: String, val label: String) {
@@ -113,6 +115,68 @@ object JobManager {
 
     fun getLibraryDir(context: Context): File =
         File(getMt5CtlDir(context), "library").apply { mkdirs() }
+
+    private const val COMPILE_HASH_PREFS = "mt5_compile_hashes"
+    private const val COMPILE_HASH_KEY_PREFIX = "compile_hash_"
+
+    /** SHA-256 hex digest of a file's contents, with a lightweight stable fallback. */
+    private fun sourceFileHash(file: File): String {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(8192)
+                var read = input.read(buffer)
+                while (read >= 0) {
+                    digest.update(buffer, 0, read)
+                    read = input.read(buffer)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        } catch (_: Exception) {
+            "${file.length()}:${file.lastModified()}"
+        }
+    }
+
+    /**
+     * Read the persisted compile hash for an expert. Stored under
+     * `compile_hash_<expertName>` in `mt5_compile_hashes` preferences (distinct
+     * from ControlStore's `mt5_control` prefs).
+     */
+    fun readCompileHash(context: Context, expertName: String): String {
+        val appCtx = context.applicationContext
+        return appCtx.getSharedPreferences(COMPILE_HASH_PREFS, Context.MODE_PRIVATE)
+            .getString(COMPILE_HASH_KEY_PREFIX + sanitizeExpertName(expertName), "") ?: ""
+    }
+
+    /**
+     * Persist the compile hash for an expert. Stored under
+     * `compile_hash_<expertName>` in `mt5_compile_hashes` preferences.
+     */
+    fun writeCompileHash(context: Context, expertName: String, hash: String) {
+        val appCtx = context.applicationContext
+        appCtx.getSharedPreferences(COMPILE_HASH_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(COMPILE_HASH_KEY_PREFIX + sanitizeExpertName(expertName), hash)
+            .apply()
+    }
+
+    /**
+     * True when the expert's source exists, a compiled .ex5 already exists next
+     * to it (in the same dir findExpertFile resolves it from: mt5ctl for the
+     * built-in MT5Control, library for imported experts), and the stored hash
+     * matches the current source. Used to skip recompiling an unchanged expert
+     * on every app reopen.
+     */
+    fun canSkipCompile(context: Context, expertName: String): Boolean {
+        val appCtx = context.applicationContext
+        val cleanName = sanitizeExpertName(expertName)
+        val sourceFile = findExpertFile(appCtx, cleanName) ?: return false
+        val ex5File = File(sourceFile.parentFile, "${sourceFile.nameWithoutExtension}.ex5")
+        if (!ex5File.isFile) return false
+        val stored = readCompileHash(appCtx, cleanName)
+        if (stored.isBlank()) return false
+        return stored == sourceFileHash(sourceFile)
+    }
 
     fun startPolling(context: Context) {
         val appCtx = context.applicationContext
@@ -234,6 +298,49 @@ object JobManager {
         val appCtx = context.applicationContext
         refreshAllowlistSnapshot(appCtx)
         val cleanName = sanitizeExpertName(expertName)
+
+        // Skip the recompile when the source is unchanged and a compiled .ex5
+        // already exists next to the source. A cached DONE compile job is
+        // returned so the attach flow proceeds without launching MetaEditor.
+        if (canSkipCompile(appCtx, cleanName)) {
+            val sourceFile = findExpertFile(appCtx, cleanName)
+                ?: return Result.failure(IllegalStateException("Source file for $cleanName not found"))
+            val ex5File = File(sourceFile.parentFile, "${sourceFile.nameWithoutExtension}.ex5")
+            val ts = System.currentTimeMillis()
+            val jobId = "job_$ts"
+            val jobDir = File(getJobsDir(appCtx), jobId).apply { mkdirs() }
+            File(jobDir, "request.txt").writeText(
+                buildString {
+                    appendLine("type=compile")
+                    appendLine("expert=$cleanName")
+                    appendLine("created_at=$ts")
+                },
+            )
+            File(jobDir, "status.txt").writeText(
+                buildString {
+                    appendLine("state=done")
+                    appendLine("stage=done")
+                    appendLine("ex5_path=${ex5File.absolutePath}")
+                    appendLine("updated_at=$ts")
+                    append("message=Compile skipped — cached ${cleanName}.ex5 is up to date")
+                },
+            )
+            refreshAll(appCtx)
+            val job = _state.value.jobs.firstOrNull { it.id == jobId }
+                ?: Mt5Job(
+                    id = jobId,
+                    type = JobType.COMPILE,
+                    expert = cleanName,
+                    state = JobState.DONE,
+                    stage = "done",
+                    message = "Compile skipped — ${cleanName}.ex5 is up to date",
+                    updatedAt = ts,
+                    ex5Path = ex5File.absolutePath,
+                )
+            selectJob(jobId)
+            return Result.success(job)
+        }
+
         val sourceFile = findExpertFile(appCtx, cleanName)
             ?: return Result.failure(IllegalStateException("Source file for $cleanName not found"))
 
@@ -249,6 +356,10 @@ object JobManager {
             appendLine("created_at=$ts")
         }
         File(jobDir, "request.txt").writeText(request)
+
+        // Record the hash of the source being compiled so a later reopen can
+        // skip recompilation once the .ex5 has been produced.
+        writeCompileHash(appCtx, cleanName, sourceFileHash(sourceFile))
 
         refreshAll(appCtx)
         selectJob(jobId)

@@ -26,13 +26,16 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlinx.coroutines.withContext
 
 /** Public status of the Render relay tunnel, exposed through [RelayClient.status]. */
 data class RelayStatus(
@@ -472,6 +475,75 @@ object RelayClient {
 
     private fun failureResponse(): LocalResponse =
         LocalResponse(502, JSON_CONTENT_TYPE, "{\"ok\":false,\"error\":\"local_dispatch_failed\"}")
+
+    /**
+     * Fetch OHLCV history bars from the MT5 bridge.
+     *
+     * GET <baseUrl>/api/history?symbol=...&timeframe=...&count=...
+     * with `X-API-Key: <apiKey>` when a token is provided (relay path).
+     * Loopback (http://127.0.0.1:8765) needs no token.
+     *
+     * Returns an empty list on any transport or parse failure; the caller decides the fallback.
+     */
+    suspend fun fetchHistoryBars(
+        baseUrl: String,
+        symbol: String,
+        timeframe: String,
+        count: Int,
+        apiKey: String? = null,
+    ): List<OhlcBar> = withContext(Dispatchers.IO) {
+        val encodedSym = URLEncoder.encode(symbol, "UTF-8")
+        val encodedTf = URLEncoder.encode(timeframe, "UTF-8")
+        val url = "$baseUrl/api/history?symbol=$encodedSym&timeframe=$encodedTf&count=$count"
+        val client = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
+        try {
+            val builder = Request.Builder().url(url)
+                .header("Accept", "application/json")
+                .header("Connection", "close")
+            apiKey?.takeIf { it.isNotBlank() }?.let { builder.header("X-API-Key", it) }
+            client.newCall(builder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "fetchHistoryBars HTTP ${resp.code}")
+                    emptyList()
+                } else {
+                    parseHistoryBars(resp.body?.string().orEmpty())
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "fetchHistoryBars failed: ${e.javaClass.simpleName}")
+            emptyList()
+        } finally {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
+    private fun parseHistoryBars(body: String): List<OhlcBar> {
+        val bars = mutableListOf<OhlcBar>()
+        try {
+            val arr = JSONArray(body)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                bars.add(
+                    OhlcBar(
+                        t = o.optLong("t", 0L),
+                        o = o.optDouble("o", 0.0),
+                        h = o.optDouble("h", 0.0),
+                        l = o.optDouble("l", 0.0),
+                        c = o.optDouble("c", 0.0),
+                        v = o.optLong("v", 0L).coerceAtLeast(0L),
+                    )
+                )
+            }
+        } catch (_: Exception) {
+            // ignore malformed history payload
+        }
+        return bars
+    }
 
     private fun tunnelUrl(base: String): String {
         val trimmed = base.trim().trimEnd('/')

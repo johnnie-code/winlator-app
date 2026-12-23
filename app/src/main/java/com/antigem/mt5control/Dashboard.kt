@@ -68,12 +68,10 @@ import java.util.Locale
 import kotlin.math.abs
 
 enum class NavTab(val label: String) {
-    DESK("Desk"),
-    MARKET("Market"),
     CHARTS("Charts"),
     BOTS("Bots"),
-    JOBS("Jobs"),
-    SETUP("Setup"),
+    KRONOS("Kronos"),
+    PROFILE("Profile"),
 }
 
 @Composable
@@ -82,11 +80,8 @@ fun DaylightTopBar(
     flags: ControlFlags,
     subtitle: String? = null,
     runtimeRunning: Boolean = false,
-    unreadCount: Int = 0,
-    onOpenNotifications: (() -> Unit)? = null,
-    onOpenAgent: (() -> Unit)? = null,
     onStopTerminal: (() -> Unit)? = null,
-    onLaunchTerminal: (() -> Unit)? = null,
+    onRefresh: (() -> Unit)? = null,
     onOpenQuickActions: (() -> Unit)? = null,
 ) {
     val isHalted = ui.online && ((ui.snapshot?.ea?.halted == true) || flags.killSwitch)
@@ -119,32 +114,16 @@ fun DaylightTopBar(
                     loss = true,
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-            } else if (onLaunchTerminal != null && !runtimeRunning) {
-                TopBarActionPill(
-                    text = "Terminal",
-                    onClick = onLaunchTerminal,
-                    primary = true,
-                    loss = false,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
             }
-            if (onOpenNotifications != null) {
+            onRefresh?.let {
                 IconAction(
-                    contentDescription = "Notifications",
-                    onClick = onOpenNotifications,
-                    badgeCount = unreadCount,
+                    contentDescription = "Refresh runtime status",
+                    onClick = it,
                     size = 30.dp,
-                    tint = if (unreadCount > 0) CrimsonPalette.Crimson else CrimsonPalette.TextSecondary,
-                ) { tint -> BellIcon(color = tint, size = 16.dp) }
+                    tint = CrimsonPalette.TextSecondary,
+                ) { tint -> BoltIcon(color = tint, size = 16.dp) }
             }
-            if (onOpenAgent != null) {
-                IconAction(
-                    contentDescription = "Agent access",
-                    onClick = onOpenAgent,
-                    size = 30.dp,
-                ) { tint -> AgentIcon(color = tint, size = 16.dp) }
-            }
-            Spacer(modifier = Modifier.width(2.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             ConnectionBadge(online = ui.online, halted = isHalted)
         }
         Box(
@@ -279,6 +258,7 @@ fun SignalRail(
     sharedFolderName: String?,
 ) {
     val snap = ui.snapshot
+    val kronos by KronosStore.state.collectAsState()
     val isHalted = ui.online && ((snap?.ea?.halted == true) || flags.killSwitch)
 
     val fg: Color
@@ -287,22 +267,21 @@ fun SignalRail(
     val chipText: String
 
     when {
-        activeTab == NavTab.SETUP -> {
-            fg = CrimsonPalette.TextSecondary
-            chipFg = CrimsonPalette.Crimson
-            items = listOf(
-                "SETUP GUIDE",
-                if (ui.online) "EA ONLINE" else "AWAITING EA",
-            )
-            chipText = if (ui.online) "READY" else "STEP"
-        }
-        activeTab == NavTab.MARKET -> {
+        activeTab == NavTab.KRONOS -> {
             fg = CrimsonPalette.TextSecondary
             chipFg = CrimsonPalette.Emerald
-            val sym = snap?.ea?.symbol?.ifBlank { null } ?: "MARKET"
-            val qCount = snap?.quotes?.size ?: 0
-            items = listOf(sym, "$qCount QUOTES", "CHARTS & HISTORY")
+            val bias = kronos.bias.ifBlank { "NEUTRAL" }
+            val conf = (kronos.confidence.coerceIn(0.0, 1.0) * 100.0).toInt()
+            items = listOf("KRONOS FORECAST", bias.uppercase(Locale.US), "$conf% CONFIDENCE")
             chipText = if (ui.online) "LIVE" else "IDLE"
+        }
+        activeTab == NavTab.PROFILE -> {
+            fg = CrimsonPalette.TextSecondary
+            chipFg = CrimsonPalette.TextSecondary
+            val acc = snap?.account
+            val login = if (acc != null && acc.login != 0L) acc.login.toString() else "—"
+            items = listOf("PROFILE", "ACCOUNT $login", acc?.server?.ifBlank { "—" } ?: "—")
+            chipText = if (ui.online) "LIVE" else "OFFLINE"
         }
         activeTab == NavTab.CHARTS -> {
             fg = CrimsonPalette.TextSecondary
@@ -319,13 +298,6 @@ fun SignalRail(
             val templates = BotCatalog.templates.size
             items = listOf("BOT FOUNDRY", "$templates TEMPLATES", "CONFIGURE & RUN")
             chipText = "AUTO"
-        }
-        activeTab == NavTab.JOBS -> {
-            fg = CrimsonPalette.TextSecondary
-            chipFg = CrimsonPalette.Amber
-            val folderSeg = if (sharedFolderName.isNullOrBlank()) "NO FOLDER" else "D:/MT5CTL/JOBS"
-            items = listOf("JOBS DESK", folderSeg, "COMPILE & TEST")
-            chipText = "LIVE"
         }
         isHalted -> {
             fg = CrimsonPalette.Crimson
@@ -442,12 +414,10 @@ fun DaylightBottomNav(
     onSelect: (NavTab) -> Unit,
 ) {
     val tabs = listOf(
-        NavTab.DESK,
-        NavTab.MARKET,
         NavTab.CHARTS,
         NavTab.BOTS,
-        NavTab.JOBS,
-        NavTab.SETUP,
+        NavTab.KRONOS,
+        NavTab.PROFILE,
     )
     Column(
         modifier = Modifier
@@ -490,12 +460,10 @@ fun DaylightBottomNav(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             when (tab) {
-                                NavTab.DESK -> DeskGridIcon(color = iconColor, size = 15.dp)
-                                NavTab.MARKET -> MarketChartIcon(color = iconColor, size = 15.dp)
                                 NavTab.CHARTS -> ChartsCandlesIcon(color = iconColor, size = 15.dp)
                                 NavTab.BOTS -> BotIcon(color = iconColor, size = 15.dp)
-                                NavTab.JOBS -> JobsDocIcon(color = iconColor, size = 15.dp)
-                                NavTab.SETUP -> SetupChecklistIcon(color = iconColor, size = 15.dp)
+                                NavTab.KRONOS -> BoltIcon(color = iconColor, size = 15.dp)
+                                NavTab.PROFILE -> PowerIcon(color = iconColor, size = 15.dp)
                             }
                             Text(
                                 text = tab.label,

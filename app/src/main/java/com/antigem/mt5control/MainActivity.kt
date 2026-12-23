@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,28 +104,24 @@ private fun Mt5ControlApp() {
     val flags by ControlStore.flags.collectAsState()
     val runtime by RuntimeManager.state.collectAsState()
     val updaterState by AppUpdater.state.collectAsState()
-    val notifLog by NotificationCenter.log.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    var activeTab by rememberSaveable { mutableStateOf(NavTab.DESK) }
+    var activeTab by rememberSaveable { mutableStateOf(NavTab.CHARTS) }
     var showStopConfirm by remember { mutableStateOf(false) }
     var showQuickActions by remember { mutableStateOf(false) }
     var showOnboarding by remember { mutableStateOf(!isOnboardingDone(context)) }
-    var overlay by rememberSaveable { mutableStateOf("") }
-    val unreadNotifications = notifLog.count { !it.read }
     val workspaceName = remember { RuntimeManager.getWorkspaceDir(context).name }
 
+    // Zero PC setup: on launch, auto-start the terminal/runtime if it is not
+    // already running. No Setup tab and no blocking setup flow — the user lands
+    // on the Charts tab immediately while the runtime starts in the background.
     LaunchedEffect(Unit) {
-        NotificationCenter.init(context)
-        VpsManager.init(context)
-        BotStore.init(context)
-        BotController.init(context)
-        AgentApiServer.init(context)
-    }
-
-    BackHandler(enabled = overlay.isNotEmpty()) {
-        overlay = ""
+        if (!runtime.runtimeRunning) {
+            scope.launch {
+                RuntimeManager.launchMt5Terminal(context)
+            }
+        }
     }
 
     val showMessage: (String) -> Unit = { msg ->
@@ -145,34 +140,14 @@ private fun Mt5ControlApp() {
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             topBar = {
-                Column {
-                    DaylightTopBar(
-                        ui = ui,
-                        flags = flags,
-                        runtimeRunning = runtime.runtimeRunning,
-                        unreadCount = unreadNotifications,
-                        onOpenNotifications = { overlay = "notifications" },
-                        onOpenAgent = { overlay = "agent" },
-                        onStopTerminal = { showStopConfirm = true },
-                        onLaunchTerminal = {
-                            if (runtime.runtimeRunning) {
-                                if (!RuntimeManager.resumeMt5Terminal(context)) {
-                                    showMessage("PC session is not running")
-                                }
-                            } else if (!RuntimeManager.launchMt5Terminal(context)) {
-                                activeTab = NavTab.SETUP
-                                showMessage("Initialize Wine/Box64 runtime first")
-                            }
-                        },
-                        onOpenQuickActions = { showQuickActions = true },
-                    )
-                    SignalRail(
-                        ui = ui,
-                        flags = flags,
-                        activeTab = activeTab,
-                        sharedFolderName = workspaceName,
-                    )
-                }
+                DaylightTopBar(
+                    ui = ui,
+                    flags = flags,
+                    runtimeRunning = runtime.runtimeRunning,
+                    onStopTerminal = { showStopConfirm = true },
+                    onRefresh = { RuntimeManager.refreshStatus(context) },
+                    onOpenQuickActions = { showQuickActions = true },
+                )
             },
             bottomBar = {
                 DaylightBottomNav(
@@ -199,23 +174,6 @@ private fun Mt5ControlApp() {
                 modifier = contentModifier,
             ) { state ->
                 when (state as NavTab) {
-                    NavTab.DESK -> DeskScreen(
-                        ui = ui,
-                        flags = flags,
-                        onShowMessage = showMessage,
-                        runtimeRunning = runtime.runtimeRunning,
-                        onContinueTerminal = {
-                            if (!RuntimeManager.resumeMt5Terminal(context)) {
-                                showMessage("PC session is not running")
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    NavTab.MARKET -> MarketScreen(
-                        ui = ui,
-                        onShowMessage = showMessage,
-                        modifier = Modifier.fillMaxSize(),
-                    )
                     NavTab.CHARTS -> ChartsScreen(
                         ui = ui,
                         onShowMessage = showMessage,
@@ -225,15 +183,11 @@ private fun Mt5ControlApp() {
                         onShowMessage = showMessage,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    NavTab.SETUP -> SetupScreen(
-                        ui = ui,
+                    NavTab.KRONOS -> KronosScreen(
                         onShowMessage = showMessage,
-                        onOpenAgent = { overlay = "agent" },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    NavTab.JOBS -> JobsScreen(
-                        sharedFolderName = workspaceName,
-                        onGoToSetup = { activeTab = NavTab.SETUP },
+                    NavTab.PROFILE -> ProfileScreen(
                         onShowMessage = showMessage,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -241,22 +195,8 @@ private fun Mt5ControlApp() {
             }
         }
 
-        if (overlay == "notifications") {
-            NotificationsScreen(
-                onBack = { overlay = "" },
-                onShowMessage = showMessage,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (overlay == "agent") {
-            AgentAccessScreen(
-                onBack = { overlay = "" },
-                onShowMessage = showMessage,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
         OnboardingOverlay(
-            visible = showOnboarding && overlay.isEmpty(),
+            visible = showOnboarding,
             onFinish = {
                 markOnboardingDone(context)
                 showOnboarding = false
@@ -264,7 +204,7 @@ private fun Mt5ControlApp() {
             onOpenSetup = {
                 markOnboardingDone(context)
                 showOnboarding = false
-                activeTab = NavTab.SETUP
+                activeTab = NavTab.CHARTS
             },
             onOpenCharts = {
                 markOnboardingDone(context)
@@ -273,71 +213,71 @@ private fun Mt5ControlApp() {
             },
             onShowMessage = showMessage,
         )
-    }
 
-    QuickActionSheet(
-        visible = showQuickActions,
-        onDismiss = { showQuickActions = false },
-        onSelectTab = { activeTab = it },
-        onShowMessage = showMessage,
-        onReplayOnboarding = { showOnboarding = true },
-    )
+        QuickActionSheet(
+            visible = showQuickActions,
+            onDismiss = { showQuickActions = false },
+            onSelectTab = { activeTab = it },
+            onShowMessage = showMessage,
+            onReplayOnboarding = { showOnboarding = true },
+        )
 
-    UpdateDialog(
-        state = updaterState,
-        onUpdateNow = { AppUpdater.downloadAndInstall(context) },
-        onDismiss = { AppUpdater.dismiss() },
-    )
+        UpdateDialog(
+            state = updaterState,
+            onUpdateNow = { AppUpdater.downloadAndInstall(context) },
+            onDismiss = { AppUpdater.dismiss() },
+        )
 
-    if (showStopConfirm) {
-        AlertDialog(
-            onDismissRequest = { showStopConfirm = false },
-            containerColor = Color(0xFF15151A),
-            titleContentColor = CrimsonPalette.TextPrimary,
-            textContentColor = CrimsonPalette.TextSecondary,
-            shape = RoundedCornerShape(14.dp),
-            title = {
-                Text(
-                    text = "Stop MT5 PC?",
-                    style = MtType.titleLg.copy(fontSize = 15.sp),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            },
-            text = {
-                Text(
-                    text = "This shuts down the running Wine/MT5 session and closes the PC. Use \"Back to App\" inside the PC to keep it running in the background instead.",
-                    style = MtType.bodySm.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showStopConfirm = false
-                        RuntimeManager.shutdownRuntime(context)
-                        showMessage("MT5 runtime stopped")
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CrimsonPalette.LossRed,
-                        contentColor = Color.White,
-                    ),
-                ) {
+        if (showStopConfirm) {
+            AlertDialog(
+                onDismissRequest = { showStopConfirm = false },
+                containerColor = Color(0xFF15151A),
+                titleContentColor = CrimsonPalette.TextPrimary,
+                textContentColor = CrimsonPalette.TextSecondary,
+                shape = RoundedCornerShape(14.dp),
+                title = {
                     Text(
-                        text = "Stop MT5",
-                        style = MtType.buttonMd.copy(fontSize = 12.sp),
+                        text = "Stop MT5 PC?",
+                        style = MtType.titleLg.copy(fontSize = 15.sp),
                         fontWeight = FontWeight.SemiBold,
                     )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStopConfirm = false }) {
+                },
+                text = {
                     Text(
-                        text = "Cancel",
-                        style = MtType.buttonMd.copy(fontSize = 12.sp),
-                        color = CrimsonPalette.Ember,
+                        text = "This shuts down the running Wine/MT5 session and closes the PC. Use \"Back to App\" inside the PC to keep it running in the background instead.",
+                        style = MtType.bodySm.copy(fontSize = 12.sp, lineHeight = 17.sp),
                     )
-                }
-            },
-        )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showStopConfirm = false
+                            RuntimeManager.shutdownRuntime(context)
+                            showMessage("MT5 runtime stopped")
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CrimsonPalette.LossRed,
+                            contentColor = Color.White,
+                        ),
+                    ) {
+                        Text(
+                            text = "Stop MT5",
+                            style = MtType.buttonMd.copy(fontSize = 12.sp),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showStopConfirm = false }) {
+                        Text(
+                            text = "Cancel",
+                            style = MtType.buttonMd.copy(fontSize = 12.sp),
+                            color = CrimsonPalette.Ember,
+                        )
+                    }
+                },
+            )
+        }
     }
 }
